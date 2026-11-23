@@ -23,7 +23,7 @@ internal enum IrodoriTTSApiFormat
     V2,
     /// <summary>v3タグ（30引数。参照音声は単一の gr.Audio）</summary>
     V3,
-    /// <summary>v4系＝現行main（30引数。参照音声が gr.File(file_count="multiple") になり配列で送る）</summary>
+    /// <summary>v4系（30引数。2026-11-08 以降の main の通常TTSは末尾に length_check_enabled が増えて31引数。参照音声が gr.File(file_count="multiple") になり配列で送る）</summary>
     V4,
 }
 
@@ -34,13 +34,17 @@ internal enum IrodoriTTSApiFormat
 /// 精度は既定が環境依存（choices の先頭）で、採用すると既存ユーザーの合成結果が変わりうるため fp32 固定を維持する。
 /// NumStepsAcceptsBlank は num_steps が gr.Textbox（空欄＝モデルに応じた既定ステップ数）のサーバーで true。
 /// gr.Slider のサーバーに空文字を送ると int() で弾かれるため、送り分けに使う。
+/// HasLengthCheck は通常TTSの _run_generation の末尾に length_check_enabled を足して送るとき true。
+/// Gradio は足りない引数を既定値で補わずにエラーにし、余った引数は無視する（Blocks.validate_inputs）ため、
+/// /info の引数名（名前が信頼できないときは引数の個数）で無いと分かるとき以外は足す。
 /// </summary>
 internal readonly record struct IrodoriTTSApiInfo(
     IrodoriTTSApiFormat Format,
     string? DefaultCheckpoint = null,
     string? ModelDevice = null,
     string? CodecDevice = null,
-    bool NumStepsAcceptsBlank = false);
+    bool NumStepsAcceptsBlank = false,
+    bool HasLengthCheck = false);
 
 internal static class IrodoriTTSAPI
 {
@@ -197,10 +201,12 @@ internal static class IrodoriTTSAPI
             // 同一URLでTTS/VoiceDesignアプリを切り替える構成（YMM4管理モード）では、
             // キャッシュ済みの既定チェックポイントが別アプリのものである可能性があるため世代とデバイス系のみ引き継ぐ。
             // num_steps の空欄可否も引き継がない（サーバーを別版に差し替えた直後に空文字を Slider へ送らないため。整数はどの版でも通る）
-            return cached with { DefaultCheckpoint = null, NumStepsAcceptsBlank = false };
+            // length_check_enabled は足す。キャッシュが VoiceDesign の情報でも現行の通常TTSに足りるようにするため
+            // （Gradio は余った引数を無視するので、length_check_enabled の無い版にも通る）
+            return cached with { DefaultCheckpoint = null, NumStepsAcceptsBlank = false, HasLengthCheck = true };
         }
         Log.Default.Write("Irodori-TTS API format detection failed. Fallback to v4 format.", lastError!);
-        return new(IrodoriTTSApiFormat.V4);
+        return new(IrodoriTTSApiFormat.V4, HasLengthCheck: true);
     }
 
     internal static IrodoriTTSApiInfo ParseApiInfo(string infoJson)
@@ -234,6 +240,11 @@ internal static class IrodoriTTSAPI
         var numStepsAcceptsBlank = !usePosition && paramObjects.Any(p =>
             p["parameter_name"]?.ToString() == "num_steps" && HasComponent(p, "Textbox"));
 
+        // 名前が信頼できないときは個数で決める（v3以降の通常TTSは30個、length_check_enabled のある版は31個）
+        var hasLengthCheck = usePosition
+            ? paramObjects.Length > 30
+            : names.Contains("length_check_enabled");
+
         // 空欄時に使う、サーバーが宣言している既定値
         // （gr.Textbox / gr.Dropdown の value= が /info の parameter_default にそのまま載る。
         //   チェックポイントはローカル運用も含めWeb UIの既定と一致し、
@@ -245,7 +256,8 @@ internal static class IrodoriTTSAPI
             DefaultCheckpoint: GetServerDefault(paramObjects, "checkpoint", 0, usePosition),
             ModelDevice: GetServerDefault(paramObjects, "model_device", 1, usePosition),
             CodecDevice: GetServerDefault(paramObjects, "codec_device", 3, usePosition),
-            NumStepsAcceptsBlank: numStepsAcceptsBlank);
+            NumStepsAcceptsBlank: numStepsAcceptsBlank,
+            HasLengthCheck: hasLengthCheck);
     }
 
     /// <summary>
@@ -297,7 +309,7 @@ internal static class IrodoriTTSAPI
     static IrodoriTTSApiFormat DetectFormatFromParameterShape(JObject[] paramObjects)
     {
         // 引数の実名が取れないサーバー向けのフォールバック判別。
-        // 引数の個数はv2世代（hidden Stateを除き22〜23個）とv3以降（30個）で明確に分かれる
+        // 引数の個数はv2世代（hidden Stateを除き22〜23個）とv3以降（30個以上）で明確に分かれる
         if (paramObjects.Length < 30)
             return IrodoriTTSApiFormat.V2;
 
@@ -412,11 +424,12 @@ internal static class IrodoriTTSAPI
         //   cfg_min_t, cfg_max_t, context_kv_cache, truncation_factor_raw, rescale_k_raw,
         //   rescale_sigma_raw, speaker_kv_scale_raw, speaker_kv_min_t_raw,
         //   speaker_kv_max_layers_raw, lora_adapter_raw
+        //   （2026-11-08 以降の main は末尾に length_check_enabled が増えて31個）
         // v4は uploaded_audio が gr.File(file_count="multiple") のため FileData の配列で送る
         var refAudio = info.Format is IrodoriTTSApiFormat.V4
             ? new JArray(uploadedAudio)
             : uploadedAudio;
-        return
+        JArray data =
         [
             checkpoint,                // checkpoint
             modelDevice,               // model_device
@@ -449,6 +462,9 @@ internal static class IrodoriTTSAPI
             "",                        // speaker_kv_max_layers_raw
             "",                        // lora_adapter_raw
         ];
+        if (info.HasLengthCheck)
+            data.Add(false);           // length_check_enabled（二度合成しない）
+        return data;
     }
 
     public static async Task VoiceDesignAsync(
