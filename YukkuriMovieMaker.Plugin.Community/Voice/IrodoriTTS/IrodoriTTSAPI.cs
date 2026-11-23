@@ -1,6 +1,7 @@
 using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -34,9 +35,13 @@ internal enum IrodoriTTSApiFormat
 /// 精度は既定が環境依存（choices の先頭）で、採用すると既存ユーザーの合成結果が変わりうるため fp32 固定を維持する。
 /// NumStepsAcceptsBlank は num_steps が gr.Textbox（空欄＝モデルに応じた既定ステップ数）のサーバーで true。
 /// gr.Slider のサーバーに空文字を送ると int() で弾かれるため、送り分けに使う。
-/// HasLengthCheck は通常TTSの _run_generation の末尾に length_check_enabled を足して送るとき true。
+/// Parameters は /info の _run_generation の引数（並び順どおり）。引数名が信頼できるときだけ入り、
+/// v3以降と判定できたときは、この並びで配列を作って YMM4 が指定する値を名前で入れる
+/// （/info に載る引数が増減・前後しても位置がずれない。hidden の gr.State は /info に載らないので対象外）。
+/// HasLengthCheck は Parameters が無いとき（引数名が自動命名・/info を取得できない）に、
+/// 通常TTSの固定の配列の末尾に length_check_enabled を足して送るなら true。
 /// Gradio は足りない引数を既定値で補わずにエラーにし、余った引数は無視する（Blocks.validate_inputs）ため、
-/// /info の引数名（名前が信頼できないときは引数の個数）で無いと分かるとき以外は足す。
+/// 引数の個数で無いと分かるとき以外は足す。
 /// </summary>
 internal readonly record struct IrodoriTTSApiInfo(
     IrodoriTTSApiFormat Format,
@@ -44,7 +49,11 @@ internal readonly record struct IrodoriTTSApiInfo(
     string? ModelDevice = null,
     string? CodecDevice = null,
     bool NumStepsAcceptsBlank = false,
-    bool HasLengthCheck = false);
+    bool HasLengthCheck = false,
+    IReadOnlyList<IrodoriTTSApiParameter>? Parameters = null);
+
+/// <summary>/gradio_api/info の _run_generation の引数1つ。Default は Web UI の初期値（parameter_default）</summary>
+internal readonly record struct IrodoriTTSApiParameter(string Name, JToken? Default);
 
 internal static class IrodoriTTSAPI
 {
@@ -201,9 +210,9 @@ internal static class IrodoriTTSAPI
             // 同一URLでTTS/VoiceDesignアプリを切り替える構成（YMM4管理モード）では、
             // キャッシュ済みの既定チェックポイントが別アプリのものである可能性があるため世代とデバイス系のみ引き継ぐ。
             // num_steps の空欄可否も引き継がない（サーバーを別版に差し替えた直後に空文字を Slider へ送らないため。整数はどの版でも通る）
-            // length_check_enabled は足す。キャッシュが VoiceDesign の情報でも現行の通常TTSに足りるようにするため
-            // （Gradio は余った引数を無視するので、length_check_enabled の無い版にも通る）
-            return cached with { DefaultCheckpoint = null, NumStepsAcceptsBlank = false, HasLengthCheck = true };
+            // 引数の並びも別アプリのものである可能性があるため引き継がず、固定の配列で送る。
+            // その配列には length_check_enabled を足す（Gradio は余った引数を無視するので、length_check_enabled の無い版にも通る）
+            return cached with { DefaultCheckpoint = null, NumStepsAcceptsBlank = false, HasLengthCheck = true, Parameters = null };
         }
         Log.Default.Write("Irodori-TTS API format detection failed. Fallback to v4 format.", lastError!);
         return new(IrodoriTTSApiFormat.V4, HasLengthCheck: true);
@@ -240,10 +249,17 @@ internal static class IrodoriTTSAPI
         var numStepsAcceptsBlank = !usePosition && paramObjects.Any(p =>
             p["parameter_name"]?.ToString() == "num_steps" && HasComponent(p, "Textbox"));
 
+        // 名前が信頼できるときは、引数の並びと既定値を持っておき、送る配列を名前で組み立てる。
+        // Gradio が param_N にするのは関数の名前付き引数より後ろ（*args）と予約名の入力だけなので、混ざっていても名前で組み立てる。
+        // 既定値は複製して /info の応答全体への参照を切る（infoCache に残るため）
+        var namedParameters = usePosition
+            ? null
+            : paramObjects
+                .Select(p => new IrodoriTTSApiParameter(p["parameter_name"]?.ToString() ?? string.Empty, p["parameter_default"]?.DeepClone()))
+                .ToArray();
+
         // 名前が信頼できないときは個数で決める（v3以降の通常TTSは30個、length_check_enabled のある版は31個）
-        var hasLengthCheck = usePosition
-            ? paramObjects.Length > 30
-            : names.Contains("length_check_enabled");
+        var hasLengthCheck = usePosition && paramObjects.Length > 30;
 
         // 空欄時に使う、サーバーが宣言している既定値
         // （gr.Textbox / gr.Dropdown の value= が /info の parameter_default にそのまま載る。
@@ -257,7 +273,42 @@ internal static class IrodoriTTSAPI
             ModelDevice: GetServerDefault(paramObjects, "model_device", 1, usePosition),
             CodecDevice: GetServerDefault(paramObjects, "codec_device", 3, usePosition),
             NumStepsAcceptsBlank: numStepsAcceptsBlank,
-            HasLengthCheck: hasLengthCheck);
+            HasLengthCheck: hasLengthCheck,
+            Parameters: namedParameters);
+    }
+
+    /// <summary>
+    /// 固定の並び（names）で組み立てた値（values）を、サーバーの引数の並びに入れ直す。
+    /// YMM4 が値を持たない引数には /info の既定値（無ければ null）を、サーバーに無い引数は送らない。
+    /// requiredNames の引数がサーバーに無いときは、既定値（空の本文・参照音声なし等）で黙って合成させずに例外にする。
+    /// </summary>
+    static JArray ArrangeByName(
+        IReadOnlyList<IrodoriTTSApiParameter> parameters,
+        string[] names,
+        JArray values,
+        params string[] requiredNames)
+    {
+        foreach (var required in requiredNames)
+        {
+            if (!parameters.Any(p => p.Name == required))
+                throw new InvalidOperationException(
+                    $"The Irodori-TTS server's _run_generation has no '{required}' parameter. " +
+                    "The URL may point to the other app (gradio_app.py for TTS, gradio_app_voicedesign.py for VoiceDesign), " +
+                    "or this version of Irodori-TTS is not supported.");
+        }
+
+        var valueByName = new Dictionary<string, JToken>(names.Length);
+        for (var i = 0; i < names.Length; i++)
+            valueByName[names[i]] = values[i];
+
+        var arranged = new JArray();
+        foreach (var parameter in parameters)
+        {
+            arranged.Add(valueByName.TryGetValue(parameter.Name, out var value)
+                ? value.DeepClone()
+                : parameter.Default?.DeepClone() ?? JValue.CreateNull());
+        }
+        return arranged;
     }
 
     /// <summary>
@@ -416,15 +467,8 @@ internal static class IrodoriTTSAPI
             ];
         }
 
-        // v3タグ以降の gradio_app.py の _run_generation に対応
-        // 30 params: checkpoint, model_device, model_precision, codec_device, codec_precision,
-        //   text, uploaded_audio, uploaded_speaker_embedding, speaker_embedding_path_raw,
-        //   num_steps, num_candidates, seed_raw, seconds_raw, duration_scale, t_schedule_mode,
-        //   sway_coeff, cfg_guidance_mode, cfg_scale_text, cfg_scale_speaker, cfg_scale_raw,
-        //   cfg_min_t, cfg_max_t, context_kv_cache, truncation_factor_raw, rescale_k_raw,
-        //   rescale_sigma_raw, speaker_kv_scale_raw, speaker_kv_min_t_raw,
-        //   speaker_kv_max_layers_raw, lora_adapter_raw
-        //   （2026-11-08 以降の main は末尾に length_check_enabled が増えて31個）
+        // v3タグ以降の gradio_app.py の _run_generation に対応（並びは SynthesizeParameterNames）。
+        // 2026-11-08 以降の main は末尾に length_check_enabled が増えて31個
         // v4は uploaded_audio が gr.File(file_count="multiple") のため FileData の配列で送る
         var refAudio = info.Format is IrodoriTTSApiFormat.V4
             ? new JArray(uploadedAudio)
@@ -462,10 +506,48 @@ internal static class IrodoriTTSAPI
             "",                        // speaker_kv_max_layers_raw
             "",                        // lora_adapter_raw
         ];
+        // length_check_enabled（二度合成しない）は、サーバーの既定値に依らず false で送る。
+        // 名前で組み立てるときは、この引数の無いサーバーには送られない
+        if (info.Parameters is not null)
+        {
+            data.Add(false);
+            return ArrangeByName(info.Parameters, SynthesizeParameterNames, data, "text", "uploaded_audio");
+        }
         if (info.HasLengthCheck)
-            data.Add(false);           // length_check_enabled（二度合成しない）
+            data.Add(false);
         return data;
     }
+
+    /// <summary>
+    /// v3タグ以降の gradio_app.py の _run_generation の引数名（CreateSynthesizeData の固定の配列の並び）。
+    /// 末尾の length_check_enabled は 2026-11-08 以降の main だけにある
+    /// </summary>
+    static readonly string[] SynthesizeParameterNames =
+    [
+        "checkpoint", "model_device", "model_precision", "codec_device", "codec_precision",
+        "text", "uploaded_audio", "uploaded_speaker_embedding", "speaker_embedding_path_raw",
+        "num_steps", "num_candidates", "seed_raw", "seconds_raw", "duration_scale", "t_schedule_mode",
+        "sway_coeff", "cfg_guidance_mode", "cfg_scale_text", "cfg_scale_speaker", "cfg_scale_raw",
+        "cfg_min_t", "cfg_max_t", "context_kv_cache", "truncation_factor_raw", "rescale_k_raw",
+        "rescale_sigma_raw", "speaker_kv_scale_raw", "speaker_kv_min_t_raw",
+        "speaker_kv_max_layers_raw", "lora_adapter_raw", "length_check_enabled",
+    ];
+
+    /// <summary>
+    /// v3タグ以降の gradio_app_voicedesign.py の _run_generation の引数名（CreateVoiceDesignData の固定の配列の並び）。
+    /// 参照音声の引数は v3 が ref_wav、v4 が ref_wavs
+    /// </summary>
+    static string[] GetVoiceDesignParameterNames(IrodoriTTSApiFormat format) =>
+    [
+        "checkpoint", "model_device", "model_precision", "codec_device", "codec_precision",
+        "text", "caption", format is IrodoriTTSApiFormat.V4 ? "ref_wavs" : "ref_wav",
+        "num_steps", "num_candidates", "seed_raw",
+        "seconds_raw", "duration_scale", "t_schedule_mode", "sway_coeff",
+        "cfg_guidance_mode", "cfg_scale_text", "cfg_scale_caption", "cfg_scale_speaker",
+        "cfg_scale_raw", "cfg_min_t", "cfg_max_t", "context_kv_cache",
+        "speaker_kv_scale_raw", "max_text_len_raw", "max_caption_len_raw",
+        "truncation_factor_raw", "rescale_k_raw", "rescale_sigma_raw", "lora_adapter_raw",
+    ];
 
     public static async Task VoiceDesignAsync(
         string baseUrl,
@@ -534,16 +616,9 @@ internal static class IrodoriTTSAPI
             ];
         }
 
-        // v3タグ以降の gradio_app_voicedesign.py の _run_generation に対応
-        // 30 params: checkpoint, model_device, model_precision, codec_device, codec_precision,
-        //   text, caption, ref_wav(v4では ref_wavs), num_steps, num_candidates, seed_raw,
-        //   seconds_raw, duration_scale, t_schedule_mode, sway_coeff,
-        //   cfg_guidance_mode, cfg_scale_text, cfg_scale_caption, cfg_scale_speaker,
-        //   cfg_scale_raw, cfg_min_t, cfg_max_t, context_kv_cache,
-        //   speaker_kv_scale_raw, max_text_len_raw, max_caption_len_raw,
-        //   truncation_factor_raw, rescale_k_raw, rescale_sigma_raw, lora_adapter_raw
+        // v3タグ以降の gradio_app_voicedesign.py の _run_generation に対応（並びは GetVoiceDesignParameterNames）
         // 参照音声はVoiceDesignでは使わないため、v3（単一）/v4（複数）とも null でよい
-        return
+        JArray data =
         [
             checkpoint,                // checkpoint
             modelDevice,               // model_device
@@ -576,6 +651,9 @@ internal static class IrodoriTTSAPI
             "",                        // rescale_sigma_raw
             "",                        // lora_adapter_raw
         ];
+        return info.Parameters is null
+            ? data
+            : ArrangeByName(info.Parameters, GetVoiceDesignParameterNames(info.Format), data, "text", "caption");
     }
 
     internal static async Task<JArray> CallGradioAsync(HttpClient client, string baseUrl, string apiName, JArray data)
