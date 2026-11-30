@@ -78,6 +78,10 @@ namespace YukkuriMovieMaker.Plugin.Community.Voice.VoiSonaTalk
                     if (index >= 0 && index < styleWeights.Length)
                         styleWeights[index] = sw.Weight;
                 }
+                // API 仕様では少なくとも1つの重みを0より大きくする必要がある。
+                // VoiSona Talk は重みを合計で正規化し、全部0は全部1と同じ音声になるため、全部1に置き換えて仕様に合わせる
+                if (!styleWeights.Any(w => w > 0))
+                    Array.Fill(styleWeights, 1.0);
 
                 var request = new SpeechSynthesisRequest(
                     pron.TSML,

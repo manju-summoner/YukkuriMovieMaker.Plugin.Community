@@ -5,7 +5,7 @@ namespace YukkuriMovieMaker.Plugin.Community.Voice.VoiSonaTalk.API
     /// <summary>
     /// 音声合成のグローバルパラメータ
     /// </summary>
-    /// <param name="Alp">年齢に似たパラメータ。[0..1]</param>
+    /// <param name="Alp">年齢に似たパラメータ。[ -1..1 ]</param>
     /// <param name="Huskiness">ハスキーさのパラメータ。[ -20..20 ]</param>
     /// <param name="Intonation">抑揚のパラメータ。[0..2]</param>
     /// <param name="Pitch">音高のパラメータ。[ -600..600 ]</param>
