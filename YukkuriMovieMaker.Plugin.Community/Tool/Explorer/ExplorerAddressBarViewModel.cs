@@ -914,19 +914,24 @@ namespace YukkuriMovieMaker.Plugin.Community.Tool.Explorer
             }
         }
 
+        //YMM4 本体が公開している CsWin32 の SHGetKnownFolderPath は、CsWin32 のバージョンで出力の型が変わる。
+        //インストール済みのどのバージョンの YMM4 を参照してもビルドできるよう、自前で宣言して使う
+        [DllImport("shell32.dll", ExactSpelling = true)]
+        static extern int SHGetKnownFolderPath(in Guid rfid, uint dwFlags, nint hToken, out nint ppszPath);
+
         public unsafe static string GetKnownFolderPath(Guid knownFolderId)
         {
-            var hr = PInvoke.SHGetKnownFolderPath(knownFolderId, (int)global::Windows.Win32.UI.Shell.KNOWN_FOLDER_FLAG.KF_FLAG_DEFAULT, null, out var pszPath);
-            hr.ThrowOnFailure();
+            var hr = SHGetKnownFolderPath(knownFolderId, 0, 0, out var pszPath);
             try
             {
-                if(pszPath.Value is null)
+                Marshal.ThrowExceptionForHR(hr);
+                if (pszPath == 0)
                     throw new Exception("Failed to get folder path.");
-                return new string(pszPath);
+                return Marshal.PtrToStringUni(pszPath)!;
             }
             finally
             {
-                Marshal.FreeCoTaskMem((nint)pszPath.Value);
+                Marshal.FreeCoTaskMem(pszPath);
             }
         }
 
