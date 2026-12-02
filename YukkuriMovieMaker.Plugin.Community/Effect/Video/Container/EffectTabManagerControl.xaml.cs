@@ -10,7 +10,7 @@ using YukkuriMovieMaker.Controls;
 
 namespace YukkuriMovieMaker.Plugin.Community.Effect.Video.Container;
 
-public partial class EffectTabManagerControl : UserControl, IPropertyEditorControl
+public partial class EffectTabManagerControl : UserControl, IPropertyEditorControl2
 {
     public event EventHandler? BeginEdit;
     public event EventHandler? EndEdit;
@@ -45,6 +45,10 @@ public partial class EffectTabManagerControl : UserControl, IPropertyEditorContr
         _containerItemProperties = [];
         ClearEffectSelectorBinding();
     }
+
+    // 内側のエフェクトの中間点ガイドや時間の入力欄は、再生位置などの編集情報を使う。
+    // 編集情報は VideoEffectSelector の中の PropertiesEditor が保持してエディタを作り直すたびに渡すので、タブを切り替えても渡し直す必要はない。
+    public void SetEditorInfo(IEditorInfo? info) => EffectSelector.SetEditorInfo(info);
 
     private void EffectTabManagerControl_DataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
