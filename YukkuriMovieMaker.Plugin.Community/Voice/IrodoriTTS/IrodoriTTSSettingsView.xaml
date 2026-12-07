@@ -32,7 +32,7 @@
                     <c:FileSelector Grid.Row="0" Grid.Column="1"
                                     FilterName="gradio_app.py" Filter="gradio_app.py" FileType="None"
                                     Value="{Binding Source={x:Static local:IrodoriTTSSettings.Default}, Path=GradioAppPath}"
-                                    MaxWidth="200" HorizontalAlignment="Right"/>
+                                    Width="200" HorizontalAlignment="Right"/>
 
                     <Label Grid.Row="1" Grid.Column="0" Content="{x:Static local:Texts.ServerPort}" VerticalContentAlignment="Center"/>
                     <TextBox Grid.Row="1" Grid.Column="1"

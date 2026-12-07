@@ -54,13 +54,29 @@ internal static class IrodoriTTSGradioServer
     public static Task<string> EnsureVoiceDesignServerAsync()
     {
         var gradioAppPath = IrodoriTTSSettings.Default.GradioAppPath;
-        // gradio_app.py → gradio_app_voicedesign.py に置換
-        var dir = Path.GetDirectoryName(gradioAppPath) ?? string.Empty;
-        var voiceDesignPath = Path.Combine(dir, "gradio_app_voicedesign.py");
+        if (UsesTTSAppForVoiceDesign(gradioAppPath))
+            return EnsureTTSServerAsync();
+
         return EnsureServerAsync(
             ResolveVoiceDesignUrl(),
-            voiceDesignPath);
+            GetVoiceDesignAppPath(gradioAppPath));
     }
+
+    static string GetVoiceDesignAppPath(string gradioAppPath) =>
+        Path.Combine(Path.GetDirectoryName(gradioAppPath) ?? string.Empty, "gradio_app_voicedesign.py");
+
+    /// <summary>
+    /// VoiceDesign にも TTS 用のアプリ（gradio_app.py）とその URL を使うかどうか
+    /// </summary>
+    /// <remarks>
+    /// v5 以降は gradio_app_voicedesign.py が無く、gradio_app.py の Voice caption で参照音声を作る。
+    /// 同じアプリを別の URL で起動し直さないよう、TTS と同じサーバーを使う。
+    /// gradio_app.py のパスが無い・誤っているときは版を判別できないので、従来どおり VoiceDesign 用の設定を使う。
+    /// </remarks>
+    internal static bool UsesTTSAppForVoiceDesign(string gradioAppPath) =>
+        !string.IsNullOrEmpty(gradioAppPath)
+        && File.Exists(gradioAppPath)
+        && !File.Exists(GetVoiceDesignAppPath(gradioAppPath));
 
     public static void Shutdown()
     {
