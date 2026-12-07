@@ -2,6 +2,7 @@ using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -15,7 +16,7 @@ using YukkuriMovieMaker.Settings;
 namespace YukkuriMovieMaker.Plugin.Community.Voice.IrodoriTTS;
 
 /// <summary>
-/// Irodori-TTSサーバー（gradio_app.py / gradio_app_voicedesign.py）の _run_generation API世代。
+/// Irodori-TTSサーバー（gradio_app.py / gradio_app_voicedesign.py）の合成API（_run_generation・generate）の世代。
 /// サーバー側スクリプトの版によって引数の数・並び・参照音声の形が異なるため、呼び出し前に判別して送り分ける。
 /// </summary>
 internal enum IrodoriTTSApiFormat
@@ -26,6 +27,11 @@ internal enum IrodoriTTSApiFormat
     V3,
     /// <summary>v4系（30引数。2026-11-08 以降の main の通常TTSは末尾に length_check_enabled が増えて31引数。参照音声が gr.File(file_count="multiple") になり配列で送る）</summary>
     V4,
+    /// <summary>
+    /// v5（2026-12-08 以降の main）。API 名は generate で、VoiceDesign 専用のアプリは無く gradio_app.py の Voice caption で作る。
+    /// 入力を set で渡すため /info の引数名が data・progress・param_N になり、入力は UI のラベルで識別する
+    /// </summary>
+    V5,
 }
 
 /// <summary>
@@ -42,6 +48,7 @@ internal enum IrodoriTTSApiFormat
 /// 通常TTSの固定の配列の末尾に length_check_enabled を足して送るなら true。
 /// Gradio は足りない引数を既定値で補わずにエラーにし、余った引数は無視する（Blocks.validate_inputs）ため、
 /// 引数の個数で無いと分かるとき以外は足す。
+/// v5 の Parameters の Name は、引数名ではなく UI のラベル。
 /// </summary>
 internal readonly record struct IrodoriTTSApiInfo(
     IrodoriTTSApiFormat Format,
@@ -52,7 +59,7 @@ internal readonly record struct IrodoriTTSApiInfo(
     bool HasLengthCheck = false,
     IReadOnlyList<IrodoriTTSApiParameter>? Parameters = null);
 
-/// <summary>/gradio_api/info の _run_generation の引数1つ。Default は Web UI の初期値（parameter_default）</summary>
+/// <summary>/gradio_api/info の合成APIの引数1つ。Default は Web UI の初期値（parameter_default）</summary>
 internal readonly record struct IrodoriTTSApiParameter(string Name, JToken? Default);
 
 internal static class IrodoriTTSAPI
@@ -62,6 +69,7 @@ internal static class IrodoriTTSAPI
     const string V3TTSCheckpoint = "Aratako/Irodori-TTS-500M-v3";
     const string V3VoiceDesignCheckpoint = "Aratako/Irodori-TTS-600M-v3-VoiceDesign";
     const string V4Checkpoint = "Aratako/Irodori-TTS-v4.1-Small";
+    const string V5Checkpoint = "Aratako/Irodori-TTS-v5-Small";
     const string DefaultDevice = "cuda";
     const string DefaultPrecision = "fp32";
 
@@ -164,10 +172,11 @@ internal static class IrodoriTTSAPI
     }
 
     /// <summary>
-    /// /gradio_api/info から _run_generation の引数構成を取得してAPI世代と既定チェックポイントを判別する。
+    /// /gradio_api/info から合成APIの引数構成を取得してAPI世代と既定チェックポイントを判別する。
     /// 一時的な失敗で誤った世代を確定させないよう数回リトライし、それでも失敗した場合は
     /// 同じサーバーで前回判別できた情報→それも無ければ現行上流（v4）形式の順でフォールバックする
     /// （infoと合成APIは同一サーバーのため、infoが継続的に取れない状況では合成自体も失敗する見込み）。
+    /// ただし前回判別できた世代が v5 のときは、/info 無しでは入力を識別できないため例外にする。
     /// </summary>
     internal static async Task<IrodoriTTSApiInfo> DetectApiInfoAsync(HttpClient client, string baseUrl)
     {
@@ -206,6 +215,9 @@ internal static class IrodoriTTSAPI
 
         if (infoCache.TryGetValue(key, out var cached))
         {
+            // v5 は入力をラベルでしか識別できず、/info 無しでは送る配列を組み立てられない
+            if (cached.Format is IrodoriTTSApiFormat.V5)
+                throw new InvalidOperationException("Failed to get the Irodori-TTS server's API info.", lastError);
             Log.Default.Write($"Irodori-TTS API format detection failed. Using last known format ({cached.Format}).", lastError!);
             // 同一URLでTTS/VoiceDesignアプリを切り替える構成（YMM4管理モード）では、
             // キャッシュ済みの既定チェックポイントが別アプリのものである可能性があるため世代とデバイス系のみ引き継ぐ。
@@ -221,16 +233,46 @@ internal static class IrodoriTTSAPI
     internal static IrodoriTTSApiInfo ParseApiInfo(string infoJson)
     {
         var info = JObject.Parse(infoJson);
-        if (info["named_endpoints"] is not JObject namedEndpoints
-            || namedEndpoints["/_run_generation"] is not JObject endpoint)
-            throw new InvalidOperationException("_run_generation endpoint not found in Gradio API info.");
+        if (info["named_endpoints"] is not JObject namedEndpoints)
+            throw new InvalidOperationException("named_endpoints not found in Gradio API info.");
+        if (namedEndpoints["/_run_generation"] is JObject endpoint)
+            return ParseRunGenerationParameters(GetParameterObjects(endpoint, "_run_generation"));
+        if (namedEndpoints["/generate"] is JObject v5Endpoint)
+            return ParseV5Parameters(GetParameterObjects(v5Endpoint, "generate"));
+        throw new InvalidOperationException("Neither _run_generation nor generate endpoint was found in Gradio API info.");
+    }
+
+    static JObject[] GetParameterObjects(JObject endpoint, string apiName)
+    {
         if (endpoint["parameters"] is not JArray parameters)
-            throw new InvalidOperationException("_run_generation parameters are missing or not an array in Gradio API info.");
+            throw new InvalidOperationException($"{apiName} parameters are missing or not an array in Gradio API info.");
 
         var paramObjects = parameters.OfType<JObject>().ToArray();
         if (paramObjects.Length == 0)
-            throw new InvalidOperationException("_run_generation has no parameters in Gradio API info.");
+            throw new InvalidOperationException($"{apiName} has no parameters in Gradio API info.");
+        return paramObjects;
+    }
 
+    /// <summary>
+    /// v5 の generate の入力を、UI のラベルと既定値で持つ。
+    /// 引数名（data・progress・param_N）は入力と対応しないので使わない
+    /// </summary>
+    static IrodoriTTSApiInfo ParseV5Parameters(JObject[] paramObjects)
+    {
+        var parameters = paramObjects
+            .Select(p => new IrodoriTTSApiParameter(p["label"]?.ToString() ?? string.Empty, p["parameter_default"]?.DeepClone()))
+            .ToArray();
+        var checkpoint = parameters.FirstOrDefault(p => p.Name == V5Labels.Checkpoint).Default;
+        var defaultCheckpoint = checkpoint?.Type == JTokenType.String ? checkpoint.ToString() : null;
+        return new(
+            IrodoriTTSApiFormat.V5,
+            DefaultCheckpoint: string.IsNullOrWhiteSpace(defaultCheckpoint) ? null : defaultCheckpoint,
+            NumStepsAcceptsBlank: true,
+            Parameters: parameters);
+    }
+
+    static IrodoriTTSApiInfo ParseRunGenerationParameters(JObject[] paramObjects)
+    {
         // Gradioはシグネチャを取れないと param_0, param_1, ... を自動命名するため、
         // 実名（自動命名でない名前）が取れたかどうかで判別方法を切り替える。
         // 全世代共通で存在する checkpoint が実名に含まれない場合は名前が信頼できないとみなす
@@ -286,15 +328,26 @@ internal static class IrodoriTTSAPI
         IReadOnlyList<IrodoriTTSApiParameter> parameters,
         string[] names,
         JArray values,
-        params string[] requiredNames)
+        params string[] requiredNames) =>
+        ArrangeByName(
+            parameters, names, values,
+            "_run_generation has no '{0}' parameter. " +
+            "The URL may point to the other app (gradio_app.py for TTS, gradio_app_voicedesign.py for VoiceDesign), " +
+            "or this version of Irodori-TTS is not supported.",
+            requiredNames);
+
+    static JArray ArrangeByName(
+        IReadOnlyList<IrodoriTTSApiParameter> parameters,
+        string[] names,
+        JArray values,
+        string missingMessageFormat,
+        string[] requiredNames)
     {
         foreach (var required in requiredNames)
         {
             if (!parameters.Any(p => p.Name == required))
                 throw new InvalidOperationException(
-                    $"The Irodori-TTS server's _run_generation has no '{required}' parameter. " +
-                    "The URL may point to the other app (gradio_app.py for TTS, gradio_app_voicedesign.py for VoiceDesign), " +
-                    "or this version of Irodori-TTS is not supported.");
+                    "The Irodori-TTS server's " + string.Format(CultureInfo.InvariantCulture, missingMessageFormat, required));
         }
 
         var valueByName = new Dictionary<string, JToken>(names.Length);
@@ -388,9 +441,54 @@ internal static class IrodoriTTSAPI
         {
             IrodoriTTSApiFormat.V2 => isVoiceDesign ? V2VoiceDesignCheckpoint : V2TTSCheckpoint,
             IrodoriTTSApiFormat.V3 => isVoiceDesign ? V3VoiceDesignCheckpoint : V3TTSCheckpoint,
+            IrodoriTTSApiFormat.V5 => V5Checkpoint,
             _ => V4Checkpoint,
         };
     }
+
+    static string GetApiName(IrodoriTTSApiFormat format) =>
+        format is IrodoriTTSApiFormat.V5 ? "generate" : "_run_generation";
+
+    /// <summary>v5 の gradio_app.py の generate の入力のラベル（UI の表示名）</summary>
+    static class V5Labels
+    {
+        public const string Checkpoint = "Checkpoint";
+        public const string ModelPrecision = "Model precision";
+        public const string CodecPrecision = "Codec precision";
+        public const string Text = "Text";
+        public const string Speaker = "Speaker";
+        public const string VoiceCaption = "Voice caption";
+        public const string ReferenceAudio = "Reference audio (one or several clips, concatenated in this order)";
+        public const string Candidates = "Candidates";
+        public const string Seed = "Seed";
+        public const string SamplingSteps = "Sampling steps";
+        public const string TextGuidance = "Text guidance";
+        public const string SpeakerGuidance = "Speaker guidance";
+    }
+
+    /// <summary>v5 の Speaker（gr.Radio）の値</summary>
+    const string V5SpeakerReference = "reference";
+    const string V5SpeakerVoiceCaption = "voice_caption";
+
+    /// <summary>
+    /// v5 の generate に送る配列を、ラベルで組み立てる。
+    /// YMM4 が値を持たない入力はサーバーの既定値（Web UI の初期値）のまま送る
+    /// </summary>
+    static JArray CreateV5Data(IrodoriTTSApiInfo info, (string Label, JToken Value)[] values, params string[] requiredLabels)
+    {
+        if (info.Parameters is null)
+            throw new InvalidOperationException("The Irodori-TTS v5 server's inputs are unknown.");
+        return ArrangeByName(
+            info.Parameters,
+            values.Select(v => v.Label).ToArray(),
+            new JArray(values.Select(v => v.Value)),
+            "generate has no '{0}' input. This version of Irodori-TTS is not supported.",
+            requiredLabels);
+    }
+
+    /// <summary>v5 のステップ数は gr.Textbox（空欄＝モデルに応じた既定）なので文字列で送る</summary>
+    static string ResolveV5NumSteps(int numSteps) =>
+        numSteps == AutoNumSteps ? string.Empty : numSteps.ToString(CultureInfo.InvariantCulture);
 
     public static async Task SynthesizeAsync(
         string baseUrl,
@@ -412,7 +510,7 @@ internal static class IrodoriTTSAPI
         var ttsCheckpoint = ResolveCheckpoint(checkpoint, info, isVoiceDesign: false);
         var data = CreateSynthesizeData(info, ttsCheckpoint, text, uploadedAudio, numSteps, cfgScaleText, cfgScaleSpeaker);
 
-        var result = await CallGradioAsync(client, baseUrl, "_run_generation", data);
+        var result = await CallGradioAsync(client, baseUrl, GetApiName(info.Format), data);
         await DownloadFirstAudioResult(client, result, outputPath);
     }
 
@@ -425,6 +523,27 @@ internal static class IrodoriTTSAPI
         double cfgScaleText,
         double cfgScaleSpeaker)
     {
+        if (info.Format is IrodoriTTSApiFormat.V5)
+        {
+            // 精度は v4 以前と同じく fp32 に固定する。デバイスはサーバーの既定（実行環境に合った値）のまま送る
+            return CreateV5Data(
+                info,
+                [
+                    (V5Labels.Checkpoint, checkpoint),
+                    (V5Labels.ModelPrecision, DefaultPrecision),
+                    (V5Labels.CodecPrecision, DefaultPrecision),
+                    (V5Labels.Text, text),
+                    (V5Labels.Speaker, V5SpeakerReference),
+                    (V5Labels.ReferenceAudio, new JArray(uploadedAudio)),
+                    (V5Labels.Candidates, 1),
+                    (V5Labels.Seed, string.Empty),
+                    (V5Labels.SamplingSteps, ResolveV5NumSteps(numSteps)),
+                    (V5Labels.TextGuidance, cfgScaleText),
+                    (V5Labels.SpeakerGuidance, cfgScaleSpeaker),
+                ],
+                V5Labels.Checkpoint, V5Labels.Text, V5Labels.Speaker, V5Labels.ReferenceAudio);
+        }
+
         // デバイスはサーバーが宣言する既定を優先する（CPU版torchのサーバーに cuda を送ると弾かれる）
         var modelDevice = info.ModelDevice ?? DefaultDevice;
         var codecDevice = info.CodecDevice ?? DefaultDevice;
@@ -564,7 +683,7 @@ internal static class IrodoriTTSAPI
         var vdCheckpoint = ResolveCheckpoint(checkpoint, info, isVoiceDesign: true);
         var data = CreateVoiceDesignData(info, vdCheckpoint, text, caption, seed, numSteps);
 
-        var result = await CallGradioAsync(client, baseUrl, "_run_generation", data);
+        var result = await CallGradioAsync(client, baseUrl, GetApiName(info.Format), data);
         await DownloadFirstAudioResult(client, result, outputPath);
     }
 
@@ -576,6 +695,25 @@ internal static class IrodoriTTSAPI
         string seed,
         int numSteps)
     {
+        if (info.Format is IrodoriTTSApiFormat.V5)
+        {
+            // v5 にキャプション専用の CFG は無く、Voice caption のガイダンスはサーバーの既定のまま送る
+            return CreateV5Data(
+                info,
+                [
+                    (V5Labels.Checkpoint, checkpoint),
+                    (V5Labels.ModelPrecision, DefaultPrecision),
+                    (V5Labels.CodecPrecision, DefaultPrecision),
+                    (V5Labels.Text, text),
+                    (V5Labels.Speaker, V5SpeakerVoiceCaption),
+                    (V5Labels.VoiceCaption, caption),
+                    (V5Labels.Candidates, 1),
+                    (V5Labels.Seed, seed),
+                    (V5Labels.SamplingSteps, ResolveV5NumSteps(numSteps)),
+                ],
+                V5Labels.Checkpoint, V5Labels.Text, V5Labels.Speaker, V5Labels.VoiceCaption);
+        }
+
         // デバイスはサーバーが宣言する既定を優先する（CPU版torchのサーバーに cuda を送ると弾かれる）
         var modelDevice = info.ModelDevice ?? DefaultDevice;
         var codecDevice = info.CodecDevice ?? DefaultDevice;
