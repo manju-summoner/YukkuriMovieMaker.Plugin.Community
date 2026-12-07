@@ -83,8 +83,9 @@ namespace YukkuriMovieMaker.Plugin.Community.Voice.VoiSonaTalk
                 if (!styleWeights.Any(w => w > 0))
                     Array.Fill(styleWeights, 1.0);
 
+                var requestedTsml = pron.TSML;
                 var request = new SpeechSynthesisRequest(
-                    pron.TSML,
+                    requestedTsml,
                     true,
                     SpeechSynthesisDestination.File,
                     true,
@@ -102,7 +103,10 @@ namespace YukkuriMovieMaker.Plugin.Community.Voice.VoiSonaTalk
                     voiceName,
                     version);
                 var speechInfo = await VoiSonaTalkAPIHelper.SpeechSynthesisAsync(request);
-                pron.TSML = speechInfo?.AnalyzedText;
+                // 合成を待つ間に抑揚エディタで編集された TSML は、この合成の結果で上書きすると編集が失われる。
+                // 編集された発音は呼び出し側が次の編集の終わりで作り直すので、ここでは書き戻さない
+                if (pron.TSML == requestedTsml)
+                    pron.TSML = speechInfo?.AnalyzedText;
                 pron.LipSyncFrames = CreateLipSyncFrames(speechInfo);
                 pron.Phonemes = speechInfo?.Phonemes;
                 pron.PhonemeDurations = speechInfo?.PhonemeDurations;
