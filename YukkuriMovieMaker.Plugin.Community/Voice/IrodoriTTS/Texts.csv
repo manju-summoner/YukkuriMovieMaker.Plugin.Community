@@ -110,7 +110,7 @@ TagGroup_Breath,,息,Breaths,呼吸,呼吸,숨,Respiraciones,الأنفاس,Napa
 TagGroup_GaspAndSigh,,息をのむ・ため息,Gasps & sighs,倒吸气・叹气,倒吸氣・嘆氣,숨을 삼킴・한숨,Jadeos y suspiros,الشهقات والتنهدات,Terkesiap & desahan,
 TagGroup_Pause,,間,Pauses,停顿,停頓,간격,Pausas,الوقفات,Jeda,
 TagGroup_Laughter,,笑い,Laughter,笑声,笑聲,웃음,Risas,الضحك,Tawa,
-TagGroup_Other,,その他（結果がばらつきやすい）,Others (less reliable),其他（效果不稳定）,其他（效果不穩定）,기타(결과가 불안정함),Otros (menos fiables),أخرى (نتائج أقل ثباتًا),Lainnya (hasil kurang stabil),
+TagGroup_Other,,その他,Others,其他,其他,기타,Otros,أخرى,Lainnya,
 Tag_Whisper,,ささやき,Whisper,耳语,耳語,속삭임,Susurro,همس,Berbisik,
 Tag_Soft,,柔らかく,Soft,柔和,柔和,부드럽게,Suave,بنعومة,Lembut,
 Tag_Slow,,ゆっくり,Slow,缓慢,緩慢,천천히,Lento,ببطء,Pelan,
