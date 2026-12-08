@@ -22,5 +22,8 @@ internal class IrodoriTTSSettings : SettingsBase<IrodoriTTSSettings>
     public double LastNumSteps { get; set => Set(ref field, value); } = IrodoriTTSAPI.AutoNumSteps;
     public string LastVoiceDesignCheckpoint { get; set => Set(ref field, value); } = string.Empty;
 
+    /// <summary>発音のパレットで前回選んだタブ</summary>
+    public EmojiPalette.IrodoriTTSPaletteKind LastPaletteKind { get; set => Set(ref field, value); } = EmojiPalette.IrodoriTTSPaletteKind.Tag;
+
     public override void Initialize() { }
 }

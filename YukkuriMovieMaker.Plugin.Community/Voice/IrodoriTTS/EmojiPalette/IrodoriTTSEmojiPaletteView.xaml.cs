@@ -25,6 +25,7 @@ public partial class IrodoriTTSEmojiPaletteView : UserControl, IPropertyEditorCo
 
         var vm = new IrodoriTTSEmojiPaletteViewModel(info?.VoiceItemEdit, info);
         vm.GetCaretIndex = () => HatsuonTextBox.CaretIndex;
+        vm.GetSelection = () => (HatsuonTextBox.SelectionStart, HatsuonTextBox.SelectionLength);
         vm.SetCaretIndex = index =>
         {
             HatsuonTextBox.CaretIndex = index;
@@ -42,6 +43,8 @@ public partial class IrodoriTTSEmojiPaletteView : UserControl, IPropertyEditorCo
 
     void PopupButton_BeginEdit(object sender, EventArgs e)
     {
+        if (DataContext is IrodoriTTSEmojiPaletteViewModel vm)
+            vm.RefreshPaletteKind();
         BeginEdit?.Invoke(this, EventArgs.Empty);
     }
 

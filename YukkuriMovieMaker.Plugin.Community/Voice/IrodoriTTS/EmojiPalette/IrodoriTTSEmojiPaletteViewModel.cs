@@ -27,6 +27,23 @@ internal class IrodoriTTSEmojiPaletteViewModel : Bindable
     AudioPlayer? player;
 
     public IReadOnlyList<EmojiItem> Emojis { get; } = IrodoriTTSEmojiDefinitions.All;
+    public IReadOnlyList<TagGroup> TagGroups { get; } = IrodoriTTSTagDefinitions.Groups;
+
+    /// <summary>選んでいるタブ（<see cref="IrodoriTTSPaletteKind"/> の値）。ユーザーが選び直したら次に開くときのために覚えておく</summary>
+    public int SelectedPaletteIndex
+    {
+        get => selectedPaletteIndex;
+        set
+        {
+            if (!Set(ref selectedPaletteIndex, value))
+                return;
+            isPaletteChosenByUser = true;
+            if (Enum.IsDefined((IrodoriTTSPaletteKind)value))
+                IrodoriTTSSettings.Default.LastPaletteKind = (IrodoriTTSPaletteKind)value;
+        }
+    }
+    int selectedPaletteIndex;
+    bool isPaletteChosenByUser;
 
     public string Hatsuon
     {
@@ -42,11 +59,13 @@ internal class IrodoriTTSEmojiPaletteViewModel : Bindable
     public bool IsBusy { get; set { if (Set(ref field, value)) UpdateCommands(); } }
     public bool IsPlaying { get; set => Set(ref field, value); }
 
-    // View からキャレット位置を受け取るための Func
+    // View からキャレット位置・選択範囲を受け取るための Func
     public Func<int>? GetCaretIndex { get; set; }
+    public Func<(int Start, int Length)>? GetSelection { get; set; }
     public Action<int>? SetCaretIndex { get; set; }
 
     public ICommand InsertEmojiCommand { get; }
+    public ICommand InsertTagCommand { get; }
     public ICommand RegenerateCommand { get; }
     public ICommand TogglePlayCommand { get; }
 
@@ -56,6 +75,25 @@ internal class IrodoriTTSEmojiPaletteViewModel : Bindable
         this.editorInfo = editorInfo;
         lastGeneratedHatsuon = voiceItemEdit?.Hatsuon;
         lastNotifiedHatsuon = voiceItemEdit?.Hatsuon;
+        selectedPaletteIndex = ResolvePaletteIndex();
+
+        InsertTagCommand = new ActionCommand(
+            _ => this.voiceItemEdit is not null,
+            param =>
+            {
+                if (param is not TagItem tag || this.voiceItemEdit is not { } edit)
+                    return;
+
+                var hatsuon = edit.Hatsuon ?? "";
+                var (start, length) = GetSelection?.Invoke() ?? (hatsuon.Length, 0);
+                var (text, caretIndex) = tag.InsertInto(hatsuon, start, length);
+
+                edit.Hatsuon = text;
+                lastNotifiedHatsuon = edit.Hatsuon;
+                OnPropertyChanged(nameof(Hatsuon));
+
+                SetCaretIndex?.Invoke(caretIndex);
+            });
 
         InsertEmojiCommand = new ActionCommand(
             _ => this.voiceItemEdit is not null,
@@ -122,6 +160,29 @@ internal class IrodoriTTSEmojiPaletteViewModel : Bindable
             UpdateCommands();
     }
 
+    // 自動で決めたタブは覚えない（覚えるのはユーザーが選び直したときだけ）ので、プロパティを通さずにフィールドへ入れる
+    static int ResolvePaletteIndex() =>
+        (int)IrodoriTTSPaletteSelector.ResolveInitialKind(
+            IrodoriTTSSettings.Default.GradioAppPath,
+            IrodoriTTSAPI.LastDetectedFormat,
+            IrodoriTTSSettings.Default.LastPaletteKind);
+
+    /// <summary>
+    /// パレットを開くときに呼ぶ。VM は同じアイテムを選んでいる間使い回されるので、
+    /// 前回開いた後に合成して世代が分かったときなどに、自動で選ぶタブを決め直す。
+    /// ユーザーがこの VM でタブを選び直していたら、その選択を残す
+    /// </summary>
+    public void RefreshPaletteKind()
+    {
+        if (isPaletteChosenByUser)
+            return;
+        var index = ResolvePaletteIndex();
+        if (index == selectedPaletteIndex)
+            return;
+        selectedPaletteIndex = index;
+        OnPropertyChanged(nameof(SelectedPaletteIndex));
+    }
+
     /// <summary>
     /// エディタから切り離されるときに呼ぶ。再生を停止し、進行中の再生開始処理も打ち切る。
     /// </summary>
@@ -136,6 +197,7 @@ internal class IrodoriTTSEmojiPaletteViewModel : Bindable
         // ActionCommandのRaiseCanExecuteChangedはCommandManager経由のグローバル通知のため実質1回で足りるが、
         // 対象コマンドの明示のため個別に呼んでいる
         (InsertEmojiCommand as ActionCommand)?.RaiseCanExecuteChanged();
+        (InsertTagCommand as ActionCommand)?.RaiseCanExecuteChanged();
         (RegenerateCommand as ActionCommand)?.RaiseCanExecuteChanged();
         (TogglePlayCommand as ActionCommand)?.RaiseCanExecuteChanged();
     }

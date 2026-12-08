@@ -26,6 +26,25 @@ internal class IrodoriTTSVoiceParameter : VoiceParameterBase
     [DefaultValue(5d)]
     public double CfgScaleSpeaker { get; set => Set(ref field, value); } = 5d;
 
+    [Display(Name = nameof(Texts.StyleCaptionName), Description = nameof(Texts.StyleCaptionDesc), ResourceType = typeof(Texts))]
+    [TextEditor(AcceptsReturn = true)]
+    [DefaultValue("")]
+    public string StyleCaption { get; set => Set(ref field, value); } = string.Empty;
+
+    [Display(Name = nameof(Texts.CfgScaleStyleName), Description = nameof(Texts.CfgScaleStyleDesc), ResourceType = typeof(Texts))]
+    [TextBoxSlider("F1", "", 0, 10)]
+    [Range(0d, 10d)]
+    [DefaultValue(IrodoriTTSStyleControls.DefaultCfgScaleStyle)]
+    public double CfgScaleStyle { get; set => Set(ref field, value); } = IrodoriTTSStyleControls.DefaultCfgScaleStyle;
+
+    [Display(Name = nameof(Texts.CfgScaleTagName), Description = nameof(Texts.CfgScaleTagDesc), ResourceType = typeof(Texts))]
+    [TextBoxSlider("F1", "", 0, 10)]
+    [Range(0d, 10d)]
+    [DefaultValue(IrodoriTTSStyleControls.DefaultCfgScaleTag)]
+    public double CfgScaleTag { get; set => Set(ref field, value); } = IrodoriTTSStyleControls.DefaultCfgScaleTag;
+
+    internal IrodoriTTSStyleControls ToStyleControls() => new(StyleCaption, CfgScaleTag, CfgScaleStyle);
+
     [Display(Name = nameof(Texts.Checkpoint), Description = nameof(Texts.CheckpointDesc), ResourceType = typeof(Texts))]
     [FileSelector(FileGroupType.None)]
     [DefaultValue("")]

@@ -58,28 +58,63 @@
                         </Button>
                     </StackPanel>
                 </Grid>
-                <!-- 絵文字パレット -->
-                <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="250">
-                    <ItemsControl ItemsSource="{Binding Emojis}">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <WrapPanel/>
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate DataType="{x:Type local:EmojiItem}">
-                                <Button Command="{Binding DataContext.InsertEmojiCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                        CommandParameter="{Binding}" FontFamily="Segoe UI Emoji"
-                                        Height="26" Margin="1" Padding="4,0">
-                                    <StackPanel Orientation="Horizontal">
-                                        <Image Source="{Binding Image}" Width="18" Height="18" VerticalAlignment="Center"/>
-                                        <TextBlock Text="{Binding Description}" FontSize="12" VerticalAlignment="Center" Margin="4,0,0,0"/>
-                                    </StackPanel>
-                                </Button>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </ScrollViewer>
+                <!-- タブの並びは IrodoriTTSPaletteKind の値と同じ -->
+                <TabControl SelectedIndex="{Binding SelectedPaletteIndex}" Margin="0,4,0,0">
+                    <!-- タグパレット（v5 以降） -->
+                    <TabItem Header="{x:Static irodori:Texts.TagPaletteTab}">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="250">
+                            <ItemsControl ItemsSource="{Binding TagGroups}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type local:TagGroup}">
+                                        <StackPanel Margin="0,0,0,4">
+                                            <TextBlock Text="{Binding Header}" FontSize="12" Margin="2,2,0,1" Opacity="0.7"/>
+                                            <ItemsControl ItemsSource="{Binding Items}">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <WrapPanel/>
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate DataType="{x:Type local:TagItem}">
+                                                        <Button Command="{Binding DataContext.InsertTagCommand, RelativeSource={RelativeSource AncestorType=TabControl}}"
+                                                                CommandParameter="{Binding}" ToolTip="{Binding ToolTip}"
+                                                                Height="26" Margin="1" Padding="6,0">
+                                                            <TextBlock Text="{Binding Description}" FontSize="12" VerticalAlignment="Center"/>
+                                                        </Button>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </TabItem>
+                    <!-- 絵文字パレット（v4 以前） -->
+                    <TabItem Header="{x:Static irodori:Texts.EmojiPaletteTab}">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="250">
+                            <ItemsControl ItemsSource="{Binding Emojis}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel/>
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type local:EmojiItem}">
+                                        <Button Command="{Binding DataContext.InsertEmojiCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                CommandParameter="{Binding}" FontFamily="Segoe UI Emoji"
+                                                Height="26" Margin="1" Padding="4,0">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Image Source="{Binding Image}" Width="18" Height="18" VerticalAlignment="Center"/>
+                                                <TextBlock Text="{Binding Description}" FontSize="12" VerticalAlignment="Center" Margin="4,0,0,0"/>
+                                            </StackPanel>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </TabItem>
+                </TabControl>
             </StackPanel>
         </c:PopupButton.PopupContent>
     </c:PopupButton>

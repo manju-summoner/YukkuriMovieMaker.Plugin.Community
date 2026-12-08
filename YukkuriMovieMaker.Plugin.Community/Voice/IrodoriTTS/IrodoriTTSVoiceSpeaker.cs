@@ -43,7 +43,8 @@ internal class IrodoriTTSVoiceSpeaker(string refVoiceFilePath, string speakerNam
                 irodoriParam.CfgScaleText,
                 irodoriParam.CfgScaleSpeaker,
                 filePath,
-                irodoriParam.Checkpoint);
+                irodoriParam.Checkpoint,
+                irodoriParam.ToStyleControls());
         }
         finally
         {

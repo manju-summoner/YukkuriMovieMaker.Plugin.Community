@@ -62,6 +62,21 @@ internal readonly record struct IrodoriTTSApiInfo(
 /// <summary>/gradio_api/info の合成APIの引数1つ。Default は Web UI の初期値（parameter_default）</summary>
 internal readonly record struct IrodoriTTSApiParameter(string Name, JToken? Default);
 
+/// <summary>
+/// v5 以降だけが受け付ける話し方の指定（Style caption と、タグ・Style caption のガイダンス）。
+/// v4 以前のサーバーには送らない
+/// </summary>
+internal readonly record struct IrodoriTTSStyleControls(string StyleCaption, double CfgScaleTag, double CfgScaleStyle)
+{
+    /// <summary>v5 の gradio_app.py のタグのガイダンスの既定値</summary>
+    public const double DefaultCfgScaleTag = 5d;
+
+    /// <summary>v5 の gradio_app.py の Style caption のガイダンスの既定値</summary>
+    public const double DefaultCfgScaleStyle = 5d;
+
+    public static IrodoriTTSStyleControls Default => new(string.Empty, DefaultCfgScaleTag, DefaultCfgScaleStyle);
+}
+
 internal static class IrodoriTTSAPI
 {
     const string V2TTSCheckpoint = "Aratako/Irodori-TTS-500M-v2";
@@ -155,6 +170,12 @@ internal static class IrodoriTTSAPI
     // baseUrl（末尾スラッシュ除去済み）→ 最後に判別できたAPI情報。
     // 一過性のinfo取得失敗で既存ユーザーの合成を壊さないためのフォールバック用
     static readonly ConcurrentDictionary<string, IrodoriTTSApiInfo> infoCache = new();
+
+    /// <summary>
+    /// 最後に音声合成できたサーバーの世代（YMM4 を起動してから一度も合成していなければ null）。
+    /// サーバーに問い合わせずに、発音のパレットで最初に出すタブを決めるのに使う
+    /// </summary>
+    internal static IrodoriTTSApiFormat? LastDetectedFormat { get; set; }
 
     public static async Task<bool> HealthCheckAsync(string baseUrl)
     {
@@ -459,11 +480,14 @@ internal static class IrodoriTTSAPI
         public const string Speaker = "Speaker";
         public const string VoiceCaption = "Voice caption";
         public const string ReferenceAudio = "Reference audio (one or several clips, concatenated in this order)";
+        public const string StyleCaption = "Style caption (optional)";
         public const string Candidates = "Candidates";
         public const string Seed = "Seed";
         public const string SamplingSteps = "Sampling steps";
         public const string TextGuidance = "Text guidance";
+        public const string TagGuidance = "Tag guidance";
         public const string SpeakerGuidance = "Speaker guidance";
+        public const string StyleGuidance = "Style caption guidance";
     }
 
     /// <summary>v5 の Speaker（gr.Radio）の値</summary>
@@ -498,7 +522,8 @@ internal static class IrodoriTTSAPI
         double cfgScaleText,
         double cfgScaleSpeaker,
         string outputPath,
-        string checkpoint = "")
+        string checkpoint = "",
+        IrodoriTTSStyleControls? styleControls = null)
     {
         using var client = CreateSynthesisClient();
         var info = await DetectApiInfoAsync(client, baseUrl);
@@ -508,10 +533,13 @@ internal static class IrodoriTTSAPI
         var uploadedAudio = new JObject { ["path"] = uploadedPath, ["meta"] = new JObject { ["_type"] = "gradio.FileData" } };
 
         var ttsCheckpoint = ResolveCheckpoint(checkpoint, info, isVoiceDesign: false);
-        var data = CreateSynthesizeData(info, ttsCheckpoint, text, uploadedAudio, numSteps, cfgScaleText, cfgScaleSpeaker);
+        var data = CreateSynthesizeData(info, ttsCheckpoint, text, uploadedAudio, numSteps, cfgScaleText, cfgScaleSpeaker, styleControls);
 
         var result = await CallGradioAsync(client, baseUrl, GetApiName(info.Format), data);
         await DownloadFirstAudioResult(client, result, outputPath);
+        // 参照音声の作成（VoiceDesign）は別の版のサーバーを使うことがあるので、記録するのは音声合成のサーバーだけにする。
+        // /info を取れずに世代を推測したときも、合成できたなら v5（generate）かそれより前かは合っているので、合成できたときだけ記録する
+        LastDetectedFormat = info.Format;
     }
 
     internal static JArray CreateSynthesizeData(
@@ -521,27 +549,38 @@ internal static class IrodoriTTSAPI
         JToken uploadedAudio,
         int numSteps,
         double cfgScaleText,
-        double cfgScaleSpeaker)
+        double cfgScaleSpeaker,
+        IrodoriTTSStyleControls? styleControls = null)
     {
         if (info.Format is IrodoriTTSApiFormat.V5)
         {
+            var style = styleControls ?? IrodoriTTSStyleControls.Default;
             // 精度は v4 以前と同じく fp32 に固定する。デバイスはサーバーの既定（実行環境に合った値）のまま送る
-            return CreateV5Data(
-                info,
-                [
-                    (V5Labels.Checkpoint, checkpoint),
-                    (V5Labels.ModelPrecision, DefaultPrecision),
-                    (V5Labels.CodecPrecision, DefaultPrecision),
-                    (V5Labels.Text, text),
-                    (V5Labels.Speaker, V5SpeakerReference),
-                    (V5Labels.ReferenceAudio, new JArray(uploadedAudio)),
-                    (V5Labels.Candidates, 1),
-                    (V5Labels.Seed, string.Empty),
-                    (V5Labels.SamplingSteps, ResolveV5NumSteps(numSteps)),
-                    (V5Labels.TextGuidance, cfgScaleText),
-                    (V5Labels.SpeakerGuidance, cfgScaleSpeaker),
-                ],
-                V5Labels.Checkpoint, V5Labels.Text, V5Labels.Speaker, V5Labels.ReferenceAudio);
+            List<(string Label, JToken Value)> values =
+            [
+                (V5Labels.Checkpoint, checkpoint),
+                (V5Labels.ModelPrecision, DefaultPrecision),
+                (V5Labels.CodecPrecision, DefaultPrecision),
+                (V5Labels.Text, text),
+                (V5Labels.Speaker, V5SpeakerReference),
+                (V5Labels.ReferenceAudio, new JArray(uploadedAudio)),
+                (V5Labels.Candidates, 1),
+                (V5Labels.Seed, string.Empty),
+                (V5Labels.SamplingSteps, ResolveV5NumSteps(numSteps)),
+                (V5Labels.TextGuidance, cfgScaleText),
+                (V5Labels.TagGuidance, style.CfgScaleTag),
+                (V5Labels.SpeakerGuidance, cfgScaleSpeaker),
+                (V5Labels.StyleGuidance, style.CfgScaleStyle),
+            ];
+            List<string> requiredLabels = [V5Labels.Checkpoint, V5Labels.Text, V5Labels.Speaker, V5Labels.ReferenceAudio];
+            // 空欄のときはサーバーの既定（Style caption なし）のまま送る。
+            // 書いてあるのに入力が見つからないときは、ユーザーの指定を黙って捨てずにエラーにする
+            if (!string.IsNullOrWhiteSpace(style.StyleCaption))
+            {
+                values.Add((V5Labels.StyleCaption, style.StyleCaption));
+                requiredLabels.Add(V5Labels.StyleCaption);
+            }
+            return CreateV5Data(info, [.. values], [.. requiredLabels]);
         }
 
         // デバイスはサーバーが宣言する既定を優先する（CPU版torchのサーバーに cuda を送ると弾かれる）
