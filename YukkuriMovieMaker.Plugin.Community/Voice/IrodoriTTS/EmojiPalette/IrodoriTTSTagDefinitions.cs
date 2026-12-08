@@ -47,7 +47,12 @@ internal record TagItem(string OpenTag, string? CloseTag, string Description)
     }
 }
 
-internal record TagGroup(string Header, IReadOnlyList<TagItem> Items);
+/// <param name="Id">ユーザーが編集したパレットを、既定のグループと結び付けて保存するためのキー（表示名は言語で変わるので使えない）</param>
+internal record TagGroup(string Id, string Header, IReadOnlyList<TagItem> Items)
+{
+    /// <summary>範囲を囲むタグはモデルが知っている種類しか効かないので、そのグループには追加させない</summary>
+    public bool CanAddTags => Id != IrodoriTTSTagDefinitions.ScopedGroupId;
+}
 
 /// <summary>
 /// タグのパレットに並べるタグ。
@@ -57,13 +62,15 @@ internal record TagGroup(string Header, IReadOnlyList<TagItem> Items);
 /// </summary>
 internal static class IrodoriTTSTagDefinitions
 {
+    public const string ScopedGroupId = "scoped";
+
     static TagItem Scoped(string name, string description) => new($"<{name}>", $"</{name}>", description);
     static TagItem Free(string tag, string description) => new($"[{tag}]", null, description);
 
     public static readonly IReadOnlyList<TagGroup> Groups =
     [
         // v5 の gradio_app.py の SCOPED_TAGS の 7 種類
-        new(Texts.TagGroup_Scoped,
+        new(ScopedGroupId, Texts.TagGroup_Scoped,
         [
             Scoped("whisper", Texts.Tag_Whisper),
             Scoped("soft", Texts.Tag_Soft),
@@ -73,7 +80,7 @@ internal static class IrodoriTTSTagDefinitions
             Scoped("emphasis", Texts.Tag_Emphasis),
             Scoped("stress", Texts.Tag_Stress),
         ]),
-        new(Texts.TagGroup_Emotion,
+        new("emotion", Texts.TagGroup_Emotion,
         [
             Free("calm", Texts.Tag_Calm),
             Free("cheerful", Texts.Tag_Cheerful),
@@ -84,7 +91,7 @@ internal static class IrodoriTTSTagDefinitions
             Free("shy", Texts.Tag_Shy),
             Free("teasing", Texts.Tag_Teasing),
         ]),
-        new(Texts.TagGroup_VoiceQuality,
+        new("voice-quality", Texts.TagGroup_VoiceQuality,
         [
             Free("breathy", Texts.Tag_Breathy),
             Free("breathless", Texts.Tag_Breathless),
@@ -93,13 +100,13 @@ internal static class IrodoriTTSTagDefinitions
             Free("strained", Texts.Tag_Strained),
             Free("trembling", Texts.Tag_Trembling),
         ]),
-        new(Texts.TagGroup_Narration,
+        new("narration", Texts.TagGroup_Narration,
         [
             Free("calm narrative tone", Texts.Tag_CalmNarrativeTone),
             Free("measured narration", Texts.Tag_MeasuredNarration),
             Free("reflective narration", Texts.Tag_ReflectiveNarration),
         ]),
-        new(Texts.TagGroup_Breath,
+        new("breath", Texts.TagGroup_Breath,
         [
             Free("audible breath", Texts.Tag_AudibleBreath),
             Free("sharp inhale", Texts.Tag_SharpInhale),
@@ -107,7 +114,7 @@ internal static class IrodoriTTSTagDefinitions
             Free("soft exhale", Texts.Tag_SoftExhale),
             Free("soft inhalation", Texts.Tag_SoftInhalation),
         ]),
-        new(Texts.TagGroup_GaspAndSigh,
+        new("gasp-and-sigh", Texts.TagGroup_GaspAndSigh,
         [
             Free("breathy sigh", Texts.Tag_BreathySigh),
             Free("gasp", Texts.Tag_Gasp),
@@ -115,21 +122,21 @@ internal static class IrodoriTTSTagDefinitions
             Free("soft breathy sigh", Texts.Tag_SoftBreathySigh),
             Free("soft sigh", Texts.Tag_SoftSigh),
         ]),
-        new(Texts.TagGroup_Pause,
+        new("pause", Texts.TagGroup_Pause,
         [
             Free("brief pause", Texts.Tag_BriefPause),
             Free("short pause", Texts.Tag_ShortPause),
             Free("pause", Texts.Tag_Pause),
             Free("long pause", Texts.Tag_LongPause),
         ]),
-        new(Texts.TagGroup_Laughter,
+        new("laughter", Texts.TagGroup_Laughter,
         [
             Free("breathy chuckle", Texts.Tag_BreathyChuckle),
             Free("laughing", Texts.Tag_Laughing),
             Free("soft breathy chuckle", Texts.Tag_SoftBreathyChuckle),
             Free("soft breathy giggle", Texts.Tag_SoftBreathyGiggle),
         ]),
-        new(Texts.TagGroup_Other,
+        new("other", Texts.TagGroup_Other,
         [
             Free("coughing", Texts.Tag_Coughing),
             Free("yawning", Texts.Tag_Yawning),

@@ -10,6 +10,9 @@
              mc:Ignorable="d"
              d:DesignHeight="30" d:DesignWidth="400"
              d:DataContext="{d:DesignInstance Type={x:Type local:IrodoriTTSEmojiPaletteViewModel}}">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BooleanToVisibility"/>
+    </UserControl.Resources>
     <c:PopupButton Content="{x:Static irodori:Texts.EmojiPaletteButton}"
                    PopupWidth="400" PopupHeight="330"
                    BeginEdit="PopupButton_BeginEdit"
@@ -69,33 +72,123 @@
                 <TabControl Grid.Row="1" SelectedIndex="{Binding SelectedPaletteIndex}" Margin="0,4,0,0">
                     <!-- タグパレット（v5 以降） -->
                     <TabItem Header="{x:Static irodori:Texts.TagPaletteTab}">
-                        <ScrollViewer VerticalScrollBarVisibility="Auto">
-                            <ItemsControl ItemsSource="{Binding TagGroups}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate DataType="{x:Type local:TagGroup}">
-                                        <StackPanel Margin="0,0,0,4">
-                                            <TextBlock Text="{Binding Header}" FontSize="12" Margin="2,2,0,1" Opacity="0.7"/>
-                                            <ItemsControl ItemsSource="{Binding Items}">
-                                                <ItemsControl.ItemsPanel>
-                                                    <ItemsPanelTemplate>
-                                                        <WrapPanel/>
-                                                    </ItemsPanelTemplate>
-                                                </ItemsControl.ItemsPanel>
-                                                <ItemsControl.ItemTemplate>
-                                                    <DataTemplate DataType="{x:Type local:TagItem}">
-                                                        <Button Command="{Binding DataContext.InsertTagCommand, RelativeSource={RelativeSource AncestorType=TabControl}}"
-                                                                CommandParameter="{Binding}" ToolTip="{Binding ToolTip}"
-                                                                Height="26" Margin="1" Padding="6,0">
-                                                            <TextBlock Text="{Binding Description}" FontSize="12" VerticalAlignment="Center"/>
-                                                        </Button>
-                                                    </DataTemplate>
-                                                </ItemsControl.ItemTemplate>
-                                            </ItemsControl>
-                                        </StackPanel>
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="*"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <StackPanel>
+                                    <ItemsControl x:Name="TagGroupsItemsControl" ItemsSource="{Binding TagGroups}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate DataType="{x:Type local:TagPaletteGroupViewModel}">
+                                                <StackPanel Margin="0,0,0,4">
+                                                    <!-- 行の空いているところでも右クリックできるように、背景を塗った Border に付ける。
+                                                         ContextMenu はビジュアルツリーの外にあるので、コマンドは自分の DataContext（グループ）から取る -->
+                                                    <Border Background="Transparent">
+                                                        <Border.ContextMenu>
+                                                            <ContextMenu>
+                                                                <MenuItem Header="{x:Static irodori:Texts.TagPalette_RenameGroup}" Command="{Binding RenameCommand}"/>
+                                                                <MenuItem Header="{x:Static irodori:Texts.TagPalette_MoveUp}" Command="{Binding MoveUpCommand}"/>
+                                                                <MenuItem Header="{x:Static irodori:Texts.TagPalette_MoveDown}" Command="{Binding MoveDownCommand}"/>
+                                                                <Separator/>
+                                                                <MenuItem Header="{x:Static irodori:Texts.TagPalette_Delete}" Command="{Binding DeleteCommand}"/>
+                                                            </ContextMenu>
+                                                        </Border.ContextMenu>
+                                                        <TextBlock Text="{Binding Header}" FontSize="12" Margin="2,2,0,1" Opacity="0.7"/>
+                                                    </Border>
+                                                    <ItemsControl ItemsSource="{Binding Entries}">
+                                                        <ItemsControl.Resources>
+                                                            <DataTemplate DataType="{x:Type local:TagPaletteTagViewModel}">
+                                                                <Button Command="{Binding InsertCommand}" CommandParameter="{Binding Item}" ToolTip="{Binding ToolTip}"
+                                                                        Height="26" Margin="1" Padding="6,0">
+                                                                    <Button.ContextMenu>
+                                                                        <ContextMenu>
+                                                                            <MenuItem Header="{Binding FavoriteMenuHeader}" Command="{Binding ToggleFavoriteCommand}"/>
+                                                                            <MenuItem Header="{x:Static irodori:Texts.TagPalette_EditTag}" Command="{Binding EditCommand}"/>
+                                                                            <MenuItem Header="{x:Static irodori:Texts.TagPalette_Delete}" Command="{Binding DeleteCommand}"/>
+                                                                        </ContextMenu>
+                                                                    </Button.ContextMenu>
+                                                                    <StackPanel Orientation="Horizontal">
+                                                                        <TextBlock Text="★" FontSize="11" Foreground="#f59e0b" Margin="0,0,3,0" VerticalAlignment="Center"
+                                                                                   Visibility="{Binding IsFavorite, Converter={StaticResource BooleanToVisibility}}"/>
+                                                                        <TextBlock Text="{Binding Description}" FontSize="12" VerticalAlignment="Center"/>
+                                                                    </StackPanel>
+                                                                </Button>
+                                                            </DataTemplate>
+                                                            <DataTemplate DataType="{x:Type local:TagPaletteAddTagEntry}">
+                                                                <Button Command="{Binding AddTagCommand}" ToolTip="{x:Static irodori:Texts.TagPalette_AddTag}"
+                                                                        Height="26" MinWidth="26" Margin="1" Padding="6,0">
+                                                                    <TextBlock Text="＋" FontSize="12" VerticalAlignment="Center"/>
+                                                                </Button>
+                                                            </DataTemplate>
+                                                        </ItemsControl.Resources>
+                                                        <ItemsControl.ItemsPanel>
+                                                            <ItemsPanelTemplate>
+                                                                <WrapPanel/>
+                                                            </ItemsPanelTemplate>
+                                                        </ItemsControl.ItemsPanel>
+                                                    </ItemsControl>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <WrapPanel Margin="0,2,0,2">
+                                        <Button Command="{Binding AddTagGroupCommand}" Height="24" Margin="1" Padding="6,0">
+                                            <TextBlock Text="{x:Static irodori:Texts.TagPalette_AddGroup}" FontSize="12" VerticalAlignment="Center"/>
+                                        </Button>
+                                        <Button Command="{Binding ResetTagPaletteCommand}" Height="24" Margin="1" Padding="6,0">
+                                            <TextBlock Text="{x:Static irodori:Texts.TagPalette_ResetToDefault}" FontSize="12" VerticalAlignment="Center"/>
+                                        </Button>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </ScrollViewer>
+                            <!-- タグ・グループの追加と編集、削除の確認。ダイアログを開くとポップアップが閉じるので、ポップアップの中に出す -->
+                            <ContentControl Grid.Row="1" Content="{Binding TagEditor}" Focusable="False">
+                                <ContentControl.Resources>
+                                    <DataTemplate DataType="{x:Type local:TagPaletteEditor}">
+                                        <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource {x:Static SystemColors.ControlDarkBrushKey}}"
+                                                Margin="0,4,0,0" Padding="0,4,0,0"
+                                                Loaded="TagEditor_Loaded" DataContextChanged="TagEditor_DataContextChanged"
+                                                PreviewKeyDown="TagEditor_PreviewKeyDown">
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Title}" TextWrapping="Wrap" FontSize="12" Margin="2,0,0,4"/>
+                                                <Grid Visibility="{Binding HasTagFields, Converter={StaticResource BooleanToVisibility}}">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <Grid.RowDefinitions>
+                                                        <RowDefinition Height="Auto"/>
+                                                        <RowDefinition Height="Auto"/>
+                                                    </Grid.RowDefinitions>
+                                                    <TextBlock Text="{x:Static irodori:Texts.TagPalette_TagField}" FontSize="12" VerticalAlignment="Center" Margin="2,0,6,0"/>
+                                                    <TextBox Grid.Column="1" Text="{Binding Tag, UpdateSourceTrigger=PropertyChanged}" Padding="4,2" Margin="0,1"/>
+                                                    <TextBlock Grid.Row="1" Text="{x:Static irodori:Texts.TagPalette_LabelField}" FontSize="12" VerticalAlignment="Center" Margin="2,0,6,0"/>
+                                                    <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding Label, UpdateSourceTrigger=PropertyChanged}" Padding="4,2" Margin="0,1"/>
+                                                </Grid>
+                                                <Grid Visibility="{Binding HasNameField, Converter={StaticResource BooleanToVisibility}}">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Text="{x:Static irodori:Texts.TagPalette_GroupNameField}" FontSize="12" VerticalAlignment="Center" Margin="2,0,6,0"/>
+                                                    <TextBox Grid.Column="1" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Padding="4,2" Margin="0,1"/>
+                                                </Grid>
+                                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,4,0,0">
+                                                    <Button Command="{Binding ApplyCommand}" MinWidth="70" Height="24" Margin="2,0" Padding="6,0">
+                                                        <TextBlock Text="{Binding ApplyText}" FontSize="12" VerticalAlignment="Center"/>
+                                                    </Button>
+                                                    <Button Command="{Binding CancelCommand}" MinWidth="70" Height="24" Margin="2,0" Padding="6,0">
+                                                        <TextBlock Text="{x:Static irodori:Texts.TagPalette_Cancel}" FontSize="12" VerticalAlignment="Center"/>
+                                                    </Button>
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </Border>
                                     </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </ScrollViewer>
+                                </ContentControl.Resources>
+                            </ContentControl>
+                        </Grid>
                     </TabItem>
                     <!-- 絵文字パレット（v4 以前） -->
                     <TabItem Header="{x:Static irodori:Texts.EmojiPaletteTab}">

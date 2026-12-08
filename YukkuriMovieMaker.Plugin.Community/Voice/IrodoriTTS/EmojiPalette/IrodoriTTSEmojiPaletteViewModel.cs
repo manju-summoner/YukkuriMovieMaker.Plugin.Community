@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Input;
@@ -26,8 +28,14 @@ internal class IrodoriTTSEmojiPaletteViewModel : Bindable
     IAudioStream? stream;
     AudioPlayer? player;
 
+    readonly IrodoriTTSSettings settings;
+
     public IReadOnlyList<EmojiItem> Emojis { get; } = IrodoriTTSEmojiDefinitions.All;
-    public IReadOnlyList<TagGroup> TagGroups { get; } = IrodoriTTSTagDefinitions.Groups;
+    public IReadOnlyList<TagPaletteGroupViewModel> TagGroups { get; private set => Set(ref field, value); } = [];
+    /// <summary>タグのタブの下に出している入力欄。出していなければ null</summary>
+    public TagPaletteEditor? TagEditor { get; private set => Set(ref field, value); }
+    public ICommand AddTagGroupCommand { get; }
+    public ICommand ResetTagPaletteCommand { get; }
 
     /// <summary>選んでいるタブ（<see cref="IrodoriTTSPaletteKind"/> の値）。ユーザーが選び直したら次に開くときのために覚えておく</summary>
     public int SelectedPaletteIndex
@@ -74,8 +82,10 @@ internal class IrodoriTTSEmojiPaletteViewModel : Bindable
     /// </summary>
     public ICommand PlayCommand { get; }
 
-    public IrodoriTTSEmojiPaletteViewModel(IVoiceItemEditService? voiceItemEdit, IEditorInfo? editorInfo)
+    /// <param name="settings">タグのパレットの編集内容を読み書きする設定。省略すると <see cref="IrodoriTTSSettings.Default"/></param>
+    public IrodoriTTSEmojiPaletteViewModel(IVoiceItemEditService? voiceItemEdit, IEditorInfo? editorInfo, IrodoriTTSSettings? settings = null)
     {
+        this.settings = settings ?? IrodoriTTSSettings.Default;
         this.voiceItemEdit = voiceItemEdit;
         this.editorInfo = editorInfo;
         lastGeneratedHatsuon = voiceItemEdit?.Hatsuon;
@@ -135,6 +145,105 @@ internal class IrodoriTTSEmojiPaletteViewModel : Bindable
         PlayCommand = new ActionCommand(
             _ => this.voiceItemEdit is not null && !IsBusy,
             async _ => await PlayAsync(forceRegenerate: false));
+
+        AddTagGroupCommand = new ActionCommand(
+            _ => true,
+            _ => OpenTagEditor(TagPaletteEditKind.AddGroup, Texts.TagPalette_AddGroup,
+                e => e.Name.Trim().Length > 0,
+                e => IrodoriTTSTagPalette.AddGroup(TagPalette, e.Name)));
+
+        ResetTagPaletteCommand = new ActionCommand(
+            _ => true,
+            _ => OpenTagEditor(TagPaletteEditKind.Reset, Texts.TagPalette_ConfirmReset,
+                _ => true,
+                _ => IrodoriTTSTagPalette.ResetToDefault(TagPalette)));
+
+        RefreshTagGroups();
+    }
+
+    IrodoriTTSTagPaletteSettings TagPalette => settings.TagPalette;
+
+    /// <summary>
+    /// 設定からタグのグループを組み立て直す。パレットを開くときにも呼ぶ（別のアイテムのパレットで編集した内容を反映するため）
+    /// </summary>
+    public void RefreshTagGroups()
+    {
+        var culture = CultureInfo.CurrentUICulture;
+        // 漢字の読みで並べるのは日本語の表示名のときだけ（中国語の表示名を日本語の読みで並べないように）
+        Func<IEnumerable<string>, Func<string, string>> sortKeys = culture.TwoLetterISOLanguageName == "ja"
+            ? JapaneseReading.Create
+            : _ => x => x;
+        var labels = IrodoriTTSTagPalette.Resolve(TagPalette, x => x, culture).SelectMany(g => g.Tags).Select(t => t.Item.Description);
+        var groups = IrodoriTTSTagPalette.Resolve(TagPalette, sortKeys(labels), culture);
+
+        TagGroups = [.. groups.Select(group =>
+        {
+            var items = group.Tags.Select(tag => new TagPaletteTagViewModel(
+                tag,
+                InsertTagCommand,
+                new ActionCommand(_ => true, _ => ApplyTagPalette(IrodoriTTSTagPalette.ToggleFavorite(TagPalette, tag.Item.OpenTag), keepEditor: true)),
+                new ActionCommand(_ => tag.CanEdit, _ => OpenEditTag(group, tag)),
+                new ActionCommand(_ => true, _ => ApplyTagPalette(IrodoriTTSTagPalette.DeleteTag(TagPalette, group.Index, tag.Item.OpenTag))))).ToList();
+
+            return new TagPaletteGroupViewModel(group.Header, items, group.CanAddTags,
+                new ActionCommand(_ => group.CanAddTags, _ => OpenTagEditor(TagPaletteEditKind.AddTag, string.Format(Texts.TagPalette_AddTagTitle, group.Header),
+                    e => IrodoriTTSTagPalette.CanUseTag(TagPalette, group.Index, e.Tag, null),
+                    e => IrodoriTTSTagPalette.AddTag(TagPalette, group.Index, e.Tag, e.Label))),
+                new ActionCommand(_ => true, _ => OpenTagEditor(TagPaletteEditKind.RenameGroup, Texts.TagPalette_RenameGroup,
+                    e => e.Name.Trim().Length > 0,
+                    e => IrodoriTTSTagPalette.RenameGroup(TagPalette, group.Index, e.Name),
+                    e => e.Name = group.Header)),
+                new ActionCommand(_ => group.Index > 0, _ => ApplyTagPalette(IrodoriTTSTagPalette.MoveGroup(TagPalette, group.Index, -1))),
+                new ActionCommand(_ => group.Index < groups.Count - 1, _ => ApplyTagPalette(IrodoriTTSTagPalette.MoveGroup(TagPalette, group.Index, 1))),
+                new ActionCommand(_ => true, _ =>
+                {
+                    // 空のグループは確認せずに消す
+                    if (group.Tags.Count == 0)
+                        ApplyTagPalette(IrodoriTTSTagPalette.DeleteGroup(TagPalette, group.Index));
+                    else
+                        OpenTagEditor(TagPaletteEditKind.DeleteGroup, string.Format(Texts.TagPalette_ConfirmDeleteGroup, group.Header),
+                            _ => true,
+                            _ => IrodoriTTSTagPalette.DeleteGroup(TagPalette, group.Index));
+                }));
+        })];
+    }
+
+    void OpenEditTag(PaletteGroup group, PaletteTag tag) =>
+        OpenTagEditor(TagPaletteEditKind.EditTag, Texts.TagPalette_EditTag,
+            e => IrodoriTTSTagPalette.CanUseTag(TagPalette, group.Index, e.Tag, tag.Item.OpenTag),
+            e => IrodoriTTSTagPalette.EditTag(TagPalette, group.Index, tag.Item.OpenTag, e.Tag, e.Label),
+            e =>
+            {
+                e.Tag = tag.Item.OpenTag[1..^1];
+                e.Label = tag.Label ?? string.Empty;
+            });
+
+    void OpenTagEditor(TagPaletteEditKind kind, string title, Func<TagPaletteEditor, bool> canApply, Func<TagPaletteEditor, IrodoriTTSTagPaletteSettings> apply, Action<TagPaletteEditor>? initialize = null)
+    {
+        var editor = new TagPaletteEditor(kind, title, canApply,
+            e =>
+            {
+                if (!canApply(e))
+                    return;
+                TagEditor = null;
+                ApplyTagPalette(apply(e));
+            },
+            CloseTagEditor);
+        initialize?.Invoke(editor);
+        TagEditor = editor;
+    }
+
+    public void CloseTagEditor() => TagEditor = null;
+
+    void ApplyTagPalette(IrodoriTTSTagPaletteSettings palette, bool keepEditor = false)
+    {
+        // 入力欄は開いたときのグループの位置とタグを対象にしているので、右クリックのメニューで並びや中身が変わったら閉じる
+        // （開いたままにすると、確定したときに別のグループを削除してしまう）。
+        // お気に入りの切り替えはグループの位置もタグも変えないので、入力中の内容を残す
+        if (!keepEditor)
+            TagEditor = null;
+        settings.TagPalette = palette;
+        RefreshTagGroups();
     }
 
     /// <summary>

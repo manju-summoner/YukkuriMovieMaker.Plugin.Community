@@ -25,5 +25,8 @@ internal class IrodoriTTSSettings : SettingsBase<IrodoriTTSSettings>
     /// <summary>発音のパレットで前回選んだタブ</summary>
     public EmojiPalette.IrodoriTTSPaletteKind LastPaletteKind { get; set => Set(ref field, value); } = EmojiPalette.IrodoriTTSPaletteKind.Tag;
 
+    /// <summary>発音のパレットのタグのタブで、ユーザーが追加・削除・並べ替えた内容とお気に入り</summary>
+    public EmojiPalette.IrodoriTTSTagPaletteSettings TagPalette { get; set => Set(ref field, value); } = new();
+
     public override void Initialize() { }
 }
