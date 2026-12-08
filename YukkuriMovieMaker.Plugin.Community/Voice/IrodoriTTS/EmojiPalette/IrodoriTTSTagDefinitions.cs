@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace YukkuriMovieMaker.Plugin.Community.Voice.IrodoriTTS.EmojiPalette;
 
 /// <summary>
-/// v5 以降の発音に入れるタグ。CloseTag があるもの（スコープタグと空の []）は選択範囲を囲み、無いもの（自由記述タグ）はキャレットの位置に入れる
+/// v5 以降の発音に入れるタグ。CloseTag があるもの（スコープタグ）は選択範囲を囲み、無いもの（自由記述タグ）はキャレットの位置に入れる
 /// </summary>
 internal record TagItem(string OpenTag, string? CloseTag, string Description)
 {
@@ -14,7 +14,7 @@ internal record TagItem(string OpenTag, string? CloseTag, string Description)
     /// テキストにタグを入れた結果と、入れた後のキャレットの位置を返す。
     /// 範囲を囲むタグは、選択範囲が無いときは空のペアを入れて、その間にキャレットを置く。
     /// 自由記述タグは、キャレットが [ の中にあるときは括弧を付けずに説明だけをカンマ区切りで足す
-    /// （空の [] を入れてから説明のボタンを押したときに [[calm]] にしないため。上流は1つの括弧に [shy, breathy] と並べる書き方を勧めている）
+    /// （書きかけのタグの中で押したときに [shy[calm]] にしないため。上流は1つの括弧に [shy, breathy] と並べる書き方を勧めている）
     /// </summary>
     public (string Text, int CaretIndex) InsertInto(string text, int selectionStart, int selectionLength)
     {
@@ -62,7 +62,7 @@ internal static class IrodoriTTSTagDefinitions
 
     public static readonly IReadOnlyList<TagGroup> Groups =
     [
-        // v5 の gradio_app.py の SCOPED_TAGS の 7 種類と、自由記述タグを書くための空の []
+        // v5 の gradio_app.py の SCOPED_TAGS の 7 種類
         new(Texts.TagGroup_Scoped,
         [
             Scoped("whisper", Texts.Tag_Whisper),
@@ -72,7 +72,6 @@ internal static class IrodoriTTSTagDefinitions
             Scoped("forceful", Texts.Tag_Forceful),
             Scoped("emphasis", Texts.Tag_Emphasis),
             Scoped("stress", Texts.Tag_Stress),
-            new("[", "]", Texts.Tag_FreeForm),
         ]),
         new(Texts.TagGroup_Emotion,
         [

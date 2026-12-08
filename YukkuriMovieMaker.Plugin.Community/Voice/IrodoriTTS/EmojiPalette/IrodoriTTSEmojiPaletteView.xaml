@@ -11,20 +11,27 @@
              d:DesignHeight="30" d:DesignWidth="400"
              d:DataContext="{d:DesignInstance Type={x:Type local:IrodoriTTSEmojiPaletteViewModel}}">
     <c:PopupButton Content="{x:Static irodori:Texts.EmojiPaletteButton}"
-                   PopupWidth="400" PopupHeight="NaN"
+                   PopupWidth="400" PopupHeight="330"
                    BeginEdit="PopupButton_BeginEdit"
                    EndEdit="PopupButton_EndEdit">
         <c:PopupButton.PopupContent>
-            <StackPanel>
+            <!-- PopupHeight が NaN だと PopupButton は縦にサイズ変更できないので、高さを決めてタブを残りの高さに広げる。
+                 既定の高さは、内容に合わせていたとき（スクロール領域の高さ 250）とほぼ同じにして、画面の空きが少ないときに今より切れやすくしない -->
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
                 <!-- 発音編集欄 + ボタン -->
-                <Grid>
+                <Grid Grid.Row="0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
                     <TextBox x:Name="HatsuonTextBox" Grid.Column="0"
                              Text="{Binding Hatsuon, UpdateSourceTrigger=PropertyChanged}"
-                             VerticalContentAlignment="Center" Padding="4,2"/>
+                             VerticalContentAlignment="Center" Padding="4,2"
+                             PreviewKeyDown="HatsuonTextBox_PreviewKeyDown"/>
                     <StackPanel Grid.Column="1" Orientation="Horizontal">
                         <Button Command="{Binding TogglePlayCommand}" Width="26" Height="26">
                             <Button.Style>
@@ -59,10 +66,10 @@
                     </StackPanel>
                 </Grid>
                 <!-- タブの並びは IrodoriTTSPaletteKind の値と同じ -->
-                <TabControl SelectedIndex="{Binding SelectedPaletteIndex}" Margin="0,4,0,0">
+                <TabControl Grid.Row="1" SelectedIndex="{Binding SelectedPaletteIndex}" Margin="0,4,0,0">
                     <!-- タグパレット（v5 以降） -->
                     <TabItem Header="{x:Static irodori:Texts.TagPaletteTab}">
-                        <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="250">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
                             <ItemsControl ItemsSource="{Binding TagGroups}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate DataType="{x:Type local:TagGroup}">
@@ -92,7 +99,7 @@
                     </TabItem>
                     <!-- 絵文字パレット（v4 以前） -->
                     <TabItem Header="{x:Static irodori:Texts.EmojiPaletteTab}">
-                        <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="250">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
                             <ItemsControl ItemsSource="{Binding Emojis}">
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>
@@ -115,7 +122,7 @@
                         </ScrollViewer>
                     </TabItem>
                 </TabControl>
-            </StackPanel>
+            </Grid>
         </c:PopupButton.PopupContent>
     </c:PopupButton>
 </UserControl>

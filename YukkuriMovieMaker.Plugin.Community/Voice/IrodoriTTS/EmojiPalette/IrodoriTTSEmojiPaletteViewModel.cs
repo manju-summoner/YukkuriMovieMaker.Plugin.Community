@@ -68,6 +68,11 @@ internal class IrodoriTTSEmojiPaletteViewModel : Bindable
     public ICommand InsertTagCommand { get; }
     public ICommand RegenerateCommand { get; }
     public ICommand TogglePlayCommand { get; }
+    /// <summary>
+    /// 発音欄の Enter で実行する。再生ボタンと違って再生中でも止めずに最初から再生し直す
+    /// （発音を直して Enter を押すたびに聞き直せるように）
+    /// </summary>
+    public ICommand PlayCommand { get; }
 
     public IrodoriTTSEmojiPaletteViewModel(IVoiceItemEditService? voiceItemEdit, IEditorInfo? editorInfo)
     {
@@ -126,6 +131,10 @@ internal class IrodoriTTSEmojiPaletteViewModel : Bindable
                 else
                     await PlayAsync(forceRegenerate: false);
             });
+
+        PlayCommand = new ActionCommand(
+            _ => this.voiceItemEdit is not null && !IsBusy,
+            async _ => await PlayAsync(forceRegenerate: false));
     }
 
     /// <summary>
@@ -200,6 +209,7 @@ internal class IrodoriTTSEmojiPaletteViewModel : Bindable
         (InsertTagCommand as ActionCommand)?.RaiseCanExecuteChanged();
         (RegenerateCommand as ActionCommand)?.RaiseCanExecuteChanged();
         (TogglePlayCommand as ActionCommand)?.RaiseCanExecuteChanged();
+        (PlayCommand as ActionCommand)?.RaiseCanExecuteChanged();
     }
 
     async Task PlayAsync(bool forceRegenerate)

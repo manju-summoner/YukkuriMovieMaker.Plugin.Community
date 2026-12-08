@@ -1,5 +1,6 @@
 using System;
 using System.Windows.Controls;
+using System.Windows.Input;
 using YukkuriMovieMaker.Commons;
 
 namespace YukkuriMovieMaker.Plugin.Community.Voice.IrodoriTTS.EmojiPalette;
@@ -46,6 +47,17 @@ public partial class IrodoriTTSEmojiPaletteView : UserControl, IPropertyEditorCo
         if (DataContext is IrodoriTTSEmojiPaletteViewModel vm)
             vm.RefreshPaletteKind();
         BeginEdit?.Invoke(this, EventArgs.Empty);
+    }
+
+    void HatsuonTextBox_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        // IME の変換を確定する Enter は Key.ImeProcessed で届くので、ここには来ない
+        if (e.Key != Key.Return)
+            return;
+        e.Handled = true;
+        // 押し続けたときのキーリピートで、再生が何度も頭から始まり直さないようにする
+        if (!e.IsRepeat && DataContext is IrodoriTTSEmojiPaletteViewModel vm && vm.PlayCommand.CanExecute(null))
+            vm.PlayCommand.Execute(null);
     }
 
     void PopupButton_EndEdit(object sender, EventArgs e)
