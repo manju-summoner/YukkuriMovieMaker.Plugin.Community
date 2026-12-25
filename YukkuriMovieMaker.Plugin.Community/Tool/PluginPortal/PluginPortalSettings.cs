@@ -17,8 +17,9 @@ namespace YukkuriMovieMaker.Plugin.Community.Tool.PluginPortal
         public string YmmeFilePath { get => ymmeFilePath; set => Set(ref ymmeFilePath, value); }
         private string ymmeFilePath = Path.Combine(AppDirectories.UserDirectory, @"ymmes");
 
-        public bool IsCheckUpdatesOnStartup { get => isCheckUpdatesOnStartup; set => Set(ref isCheckUpdatesOnStartup, value); }
-        private bool isCheckUpdatesOnStartup;
+        //以前の既定値（false）が保存された設定ファイルでも有効になるよう、旧プロパティのIsCheckUpdatesOnStartupとは別の名前にしている
+        public bool IsCheckUpdatesOnStartup2 { get => isCheckUpdatesOnStartup2; set => Set(ref isCheckUpdatesOnStartup2, value); }
+        private bool isCheckUpdatesOnStartup2 = true;
 
         public bool IsNotifyEveryStartup { get => isNotifyEveryStartup; set => Set(ref isNotifyEveryStartup, value); }
         private bool isNotifyEveryStartup = true;

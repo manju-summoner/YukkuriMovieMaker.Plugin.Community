@@ -16,7 +16,7 @@ namespace YukkuriMovieMaker.Plugin.Community.Tool.PluginPortal
         {
             try
             {
-                if (!PluginLoader.UserPlugins.Any() || !PluginPortalSettings.Default.IsCheckUpdatesOnStartup)
+                if (!PluginLoader.UserPlugins.Any() || !PluginPortalSettings.Default.IsCheckUpdatesOnStartup2)
                     return;
 
                 var application = Application.Current;
