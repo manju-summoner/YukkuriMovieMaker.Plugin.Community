@@ -4,6 +4,7 @@
         xmlns:local="clr-namespace:YukkuriMovieMaker.Plugin.Community.Tool.PluginPortal"
         Title="{x:Static local:Texts.PluginPortal}"
         ResizeMode="NoResize"
+        ShowActivated="False"
         ShowInTaskbar="False"
         SizeToContent="Height"
         Width="360"

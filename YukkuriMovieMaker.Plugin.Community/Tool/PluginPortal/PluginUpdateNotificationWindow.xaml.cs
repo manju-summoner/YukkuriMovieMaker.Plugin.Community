@@ -14,12 +14,7 @@ namespace YukkuriMovieMaker.Plugin.Community.Tool.PluginPortal
             this.mainWindow = mainWindow;
             Owner = mainWindow;
             updatesList.ItemsSource = notices;
-            Loaded += (_, _) => Owner = null;
-            mainWindow.Closed += MainWindow_Closed;
-            Closed += (_, _) => mainWindow.Closed -= MainWindow_Closed;
         }
-
-        private void MainWindow_Closed(object? sender, EventArgs e) => Close();
 
         private void OpenPluginPortal_Click(object sender, RoutedEventArgs e)
         {
