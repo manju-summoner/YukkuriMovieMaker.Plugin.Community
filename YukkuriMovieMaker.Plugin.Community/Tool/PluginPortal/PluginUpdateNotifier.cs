@@ -95,8 +95,7 @@ namespace YukkuriMovieMaker.Plugin.Community.Tool.PluginPortal
             PluginPortalSettings.Default.NotifiedVersions = MergeNotifiedVersions(PluginPortalSettings.Default.NotifiedVersions, notices);
             PluginPortalSettings.Default.Save();
 
-            if (new PluginUpdateNotificationWindow(targets, mainWindow).ShowDialog() == true)
-                Settings.CommandRegistry.Execute(Settings.Commands.OpenToolWindow, new OpenToolWindowCommandArgs(typeof(PluginPortalViewModel)), mainWindow);
+            new PluginUpdateNotificationWindow(targets, mainWindow).Show();
         }
     }
 }
