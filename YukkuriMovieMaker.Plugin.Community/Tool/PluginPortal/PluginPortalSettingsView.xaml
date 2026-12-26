@@ -12,14 +12,14 @@
             <StackPanel>
                 <Grid>
                     <Label Content="{x:Static local:Texts.IsCheckUpdatesOnStartup}"/>
-                    <c:ToggleSlider Value="{Binding Source={x:Static local:PluginPortalSettings.Default},Path=IsCheckUpdatesOnStartup}" HorizontalAlignment="Right"/>
+                    <c:ToggleSlider Value="{Binding Source={x:Static local:PluginPortalSettings.Default},Path=IsCheckUpdatesOnStartup2}" HorizontalAlignment="Right"/>
                 </Grid>
                 <Grid>
                     <Grid.Style>
                         <Style TargetType="Grid">
                             <Setter Property="Visibility" Value="Collapsed" />
                             <Style.Triggers>
-                                <DataTrigger Binding="{Binding Source={x:Static local:PluginPortalSettings.Default}, Path=IsCheckUpdatesOnStartup}" Value="True">
+                                <DataTrigger Binding="{Binding Source={x:Static local:PluginPortalSettings.Default}, Path=IsCheckUpdatesOnStartup2}" Value="True">
                                     <Setter Property="Visibility" Value="Visible" />
                                 </DataTrigger>
                             </Style.Triggers>
