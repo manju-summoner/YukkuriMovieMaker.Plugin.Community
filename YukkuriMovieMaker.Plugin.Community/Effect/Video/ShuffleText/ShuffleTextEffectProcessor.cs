@@ -1,5 +1,4 @@
-﻿using System.Numerics;
-using Vortice.Direct2D1;
+﻿using Vortice.Direct2D1;
 using Vortice.Direct2D1.Effects;
 using Vortice.DirectWrite;
 using Vortice.Mathematics;
@@ -56,6 +55,16 @@ namespace YukkuriMovieMaker.Plugin.Community.Effect.Video.ShuffleText
 
             using var textFormat = factory.CreateTextFormat(font.CanonicalFontName, fontWeight, fontStyle, (Vortice.DirectWrite.FontStretch)font.CanonicalFontStretch, fontSize);
 
+            //文字ごとに分割されたテキストは、文字の送り幅の中央・打ち消し線の高さが原点になっているので、それに合わせる
+            var typeface = new System.Windows.Media.Typeface(
+                new System.Windows.Media.FontFamily(font.CanonicalFontName),
+                fontStyle == Vortice.DirectWrite.FontStyle.Normal ? System.Windows.FontStyles.Normal : System.Windows.FontStyles.Italic,
+                System.Windows.FontWeight.FromOpenTypeWeight((int)fontWeight),
+                System.Windows.FontStretch.FromOpenTypeStretch((int)font.CanonicalFontStretch));
+            textFormat.WordWrapping = WordWrapping.NoWrap;
+            textFormat.TextAlignment = TextAlignment.Center;
+            textFormat.SetLineSpacing(LineSpacingMethod.Uniform, fontSize, (float)typeface.StrikethroughPosition * fontSize);
+
             var color = item.Color;
             var R = color.R / 255f;
             var G = color.G / 255f;
@@ -93,14 +102,10 @@ namespace YukkuriMovieMaker.Plugin.Community.Effect.Video.ShuffleText
             dc.Target = commandList;
             dc.BeginDraw();
             dc.Clear(null);
-            dc.DrawText(text, textFormat, new Rect(0, 0, float.MaxValue, float.MaxValue), brush);
+            dc.DrawText(text, textFormat, new Rect(0, 0, 0, 0), brush, DrawTextOptions.NoSnap);
             dc.EndDraw();
             dc.Target = null;
             commandList.Close();
-            var commandListRange = devices.DeviceContext.GetImageLocalBounds(commandList);
-            var x = -(commandListRange.Left + commandListRange.Right) / 2;
-            var y = -(commandListRange.Top + commandListRange.Bottom) / 2;
-            wrap.TransformMatrix = Matrix3x2.CreateTranslation(x, y);
             wrap.SetInput(0, commandList, true);
 
             return effectDescription.DrawDescription;
